@@ -24,14 +24,15 @@
           <div class="tile-top">
             <div class="tile-info">
               <span class="tile-title">Nodes</span>
-              <span class="tile-value">{{ clusterSummary.totalNodes }}</span>
+              <span class="tile-value">{{ nodeCount ?? '-' }}</span>
               <span class="tile-sub">Cluster capacity</span>
             </div>
-            <span class="mini-pill green">{{ currentClusterInfo.status }}</span>
+            <span class="mini-pill" [class.green]="currentClusterInfo.status === 'Healthy'"
+              [class.warn]="currentClusterInfo.status === 'Issues'">{{ currentClusterInfo.status }}</span>
           </div>
           <div class="tile-bottom">
             <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.totalNodes }} total</span>
+              <span class="dot-item"><span class="dot green"></span>{{ nodeCount ?? '-' }} total</span>
             </div>
           </div>
         </article>
@@ -40,14 +41,14 @@
           <div class="tile-top">
             <div class="tile-info">
               <span class="tile-title">Pods</span>
-              <span class="tile-value">{{ clusterSummary.totalPods }}</span>
+              <span class="tile-value">{{ podCount ?? '-' }}</span>
               <span class="tile-sub">Across all namespaces</span>
             </div>
           </div>
           <div class="tile-bottom">
             <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.podsRunning }} running</span>
-              <span class="dot-item"><span class="dot red"></span>{{ clusterSummary.podsFailed }} failed</span>
+              <span class="dot-item"><span class="dot green"></span>{{ runningPodCount ?? '-' }} running</span>
+              <span class="dot-item"><span class="dot red"></span>{{ failedPodCount ?? '-' }} failed</span>
             </div>
           </div>
         </article>
@@ -55,15 +56,15 @@
         <article class="summary-card">
           <div class="tile-top">
             <div class="tile-info">
-              <span class="tile-title">Deployments</span>
-              <span class="tile-value">{{ clusterSummary.deployments }}</span>
-              <span class="tile-sub">{{ clusterSummary.health }}</span>
+              <span class="tile-title">Workloads</span>
+              <span class="tile-value">{{ workloadSummaryAvailable ? workloadSummary.totalWorkloads ?? '-' : '-' }}</span>
+              <span class="tile-sub">{{ workloadSummaryAvailable && workloadSummary.healthyPct != null ? workloadSummary.healthyPct + '% healthy' : 'Workload summary unavailable' }}</span>
             </div>
           </div>
           <div class="tile-bottom">
             <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.deploymentsHealthy }} healthy</span>
-              <span class="dot-item"><span class="dot red"></span>{{ clusterSummary.deploymentsUnhealthy }} issues</span>
+              <span class="dot-item"><span class="dot green"></span>{{ workloadSummaryAvailable ? (workloadSummary.healthyWorkloads ?? '-') : '-' }} healthy</span>
+              <span class="dot-item"><span class="dot red"></span>{{ workloadSummaryAvailable ? (workloadSummary.workloadsWithIssues ?? '-') : '-' }} issues</span>
             </div>
           </div>
         </article>
@@ -72,7 +73,7 @@
           <div class="tile-top">
             <div class="tile-info">
               <span class="tile-title">Namespaces</span>
-              <span class="tile-value">{{ clusterSummary.namespaces }}</span>
+              <span class="tile-value">{{ namespaceCount ?? '-' }}</span>
               <span class="tile-sub">In this cluster</span>
             </div>
           </div>
@@ -82,7 +83,7 @@
           <div class="tile-top">
             <div class="tile-info">
               <span class="tile-title">Services</span>
-              <span class="tile-value">{{ clusterSummary.services }}</span>
+              <span class="tile-value">{{ serviceCount ?? '-' }}</span>
               <span class="tile-sub">Cluster services</span>
             </div>
           </div>
@@ -108,6 +109,7 @@
 
           <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, chart)"
             (mouseleave)="onChartMouseLeave(chart)">
+            <p *ngIf="chart.values.length === 0" class="tile-sub data-unavailable">Chart data unavailable.</p>
             <div *ngIf="chart.hovered" class="chart-tooltip-box" [class.flip]="chart.flip"
               [style.left.%]="chart.tooltipPct">
               <div class="ct-head">
@@ -181,6 +183,9 @@
                   <td>{{ item.request }}</td>
                   <td>{{ item.limit }}</td>
                 </tr>
+                <tr *ngIf="consumer.items.length === 0">
+                  <td colspan="6" class="data-unavailable">No workload usage data available.</td>
+                </tr>
               </tbody>
             </table>
           </div>
@@ -207,12 +212,18 @@
                 <td>{{ row.value }}</td>
                 <td>
                   <div class="pct-cell">
-                    <span class="pct-text">{{ row.percent }}%</span>
+                    <span class="pct-text">{{ row.percent !== null ? row.percent + '%' : '-' }}</span>
                     <div class="bar-track">
-                      <div class="bar-fill" [style.width.%]="row.percent" style="background:#3b82f6"></div>
+                      <div class="bar-fill" *ngIf="row.percent !== null" [style.width.%]="row.percent" style="background:#3b82f6"></div>
                     </div>
                   </div>
                 </td>
+              </tr>
+              <tr *ngIf="!workloadSummaryAvailable">
+                <td colspan="3" class="data-unavailable">Namespace workload data unavailable.</td>
+              </tr>
+              <tr *ngIf="workloadSummaryAvailable && nsRows.length === 0">
+                <td colspan="3" class="data-unavailable">No namespace workload data available.</td>
               </tr>
             </tbody>
           </table>
@@ -232,16 +243,28 @@
               <tbody>
                 <tr *ngFor="let node of podsPerNode">
                   <td class="strong link" (click)="goToNodes(node.name)">{{ node.name }}</td>
-                  <td><span class="mini-pill green">{{ node.status }}</span></td>
+                  <td><span class="mini-pill" [class.green]="node.status === 'Ready'"
+                    [class.warn]="node.status !== 'Ready' && node.status !== '-'">{{ node.status }}</span></td>
                   <td>
                     <div class="node-bar">
-                      <span>{{ node.pods }}/{{ node.podsCapacity }}</span>
-                      <div class="bar-track"><div class="bar-fill" [style.width.%]="podPct(node)"
+                      <span>{{ node.pods ?? '-' }}/{{ node.podsCapacity ?? '-' }}</span>
+                      <div class="bar-track" *ngIf="podPct(node) !== null"><div class="bar-fill" [style.width.%]="podPct(node) ?? 0"
                         style="background:#3b82f6"></div></div>
                     </div>
                   </td>
-                  <td>{{ node.cpuUsed }}/{{ node.cpuCap }} cores</td>
-                  <td>{{ node.memUsed }}/{{ node.memCap }} GiB</td>
+                  <td>
+                    <span>{{ node.cpu !== null ? node.cpu + '%' : '-' }}</span>
+                    <div class="bar-track" *ngIf="node.cpu !== null"><div class="bar-fill" [style.width.%]="node.cpu ?? 0"
+                      style="background:#3b82f6"></div></div>
+                  </td>
+                  <td>
+                    <span>{{ node.memory !== null ? node.memory + '%' : '-' }}</span>
+                    <div class="bar-track" *ngIf="node.memory !== null"><div class="bar-fill" [style.width.%]="node.memory ?? 0"
+                      style="background:#3b82f6"></div></div>
+                  </td>
+                </tr>
+                <tr *ngIf="podsPerNode.length === 0">
+                  <td colspan="5" class="data-unavailable">Node data unavailable.</td>
                 </tr>
               </tbody>
             </table>
@@ -254,6 +277,7 @@
           </header>
           <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, restartsChart)"
             (mouseleave)="onChartMouseLeave(restartsChart)">
+            <p *ngIf="restartsChart.values.length === 0" class="tile-sub data-unavailable">Restart trend data unavailable.</p>
             <div *ngIf="restartsChart.hovered" class="chart-tooltip-box" [class.flip]="restartsChart.flip"
               [style.left.%]="restartsChart.tooltipPct">
               <div class="ct-head">
@@ -337,7 +361,9 @@
                   <td class="msg-cell">{{ event.message }}</td>
                 </tr>
                 <tr *ngIf="pagedEvents.length === 0">
-                  <td class="empty-events" colspan="6">No events match the current filters.</td>
+                  <td class="empty-events" colspan="6">
+                    {{ eventsUnavailable ? 'Event data unavailable.' : 'No events match the current filters.' }}
+                  </td>
                 </tr>
               </tbody>
             </table>

@@ -3,7 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { dash, K8S_TIME_RANGES, K8sApiService } from '../../../../../../../services/k8s-api.service';
+import {
+  dash,
+  getK8sChartTickIndexes,
+  K8S_TIME_RANGES,
+  K8sApiService,
+  parseK8sTimeBucket
+} from '../../../../../../../services/k8s-api.service';
 
 interface Container {
   name: string;
@@ -99,6 +105,7 @@ export class PodDetailsComponent implements OnInit {
       const details: any = data.details || {};
       const cpu = details.cpu || {};
       const memory = details.memory || {};
+      const filesystem = details.filesystem || {};
       const format = (value: unknown, suffix = '') =>
         typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
       const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
@@ -147,16 +154,52 @@ export class PodDetailsComponent implements OnInit {
       };
 
       const chart: any = data.chart || {};
-      const points: any[] = Array.isArray(chart.series) ? chart.series : [];
+      const chartSeries = chart.series ?? chart.serviceResponse?.series;
+      const points: any[] = Array.isArray(chartSeries) ? chartSeries : [];
       const series = (field: string) => points
-        .filter(point => typeof point[field] === 'number')
+        .filter(point => typeof point[field] === 'number' && Number.isFinite(point[field]))
         .map(point => point[field] as number);
+      const latestPoint = points[points.length - 1] || {};
+      const usedBytes = typeof filesystem.usedBytes === 'number'
+        ? filesystem.usedBytes
+        : latestPoint.filesystem_used_bytes;
+      const capacityBytes = typeof filesystem.capacityBytes === 'number'
+        ? filesystem.capacityBytes
+        : latestPoint.filesystem_capacity_bytes;
+      const reportedFilesystemPct = typeof filesystem.usedPct === 'number'
+        ? filesystem.usedPct
+        : latestPoint.filesystem_used_pct;
+      if (typeof usedBytes === 'number' && Number.isFinite(usedBytes) &&
+          typeof capacityBytes === 'number' && Number.isFinite(capacityBytes) && capacityBytes > 0) {
+        const usedPct = Math.max(0, Math.min(100, usedBytes / capacityBytes * 100));
+        this.filesystemBreakdown = [
+          { label: 'Used', value: `${bytes(usedBytes, 'GiB')} (${format(usedPct, '%')})`, pct: usedPct, color: '#2E6BE6' },
+          { label: 'Available', value: bytes(Math.max(0, capacityBytes - usedBytes), 'GiB'), pct: 100 - usedPct, color: '#D9E2EC' }
+        ];
+        this.filesystemCenter = {
+          value: bytes(capacityBytes, 'GiB').replace(' GiB', ''),
+          unit: 'GiB',
+          pct: `(${format(usedPct, '%')})`
+        };
+      } else if (typeof reportedFilesystemPct === 'number' && Number.isFinite(reportedFilesystemPct)) {
+        const usedPct = Math.max(0, Math.min(100, reportedFilesystemPct));
+        this.filesystemBreakdown = [
+          { label: 'Used', value: format(usedPct, '%'), pct: usedPct, color: '#2E6BE6' },
+          { label: 'Available', value: format(100 - usedPct, '%'), pct: 100 - usedPct, color: '#D9E2EC' }
+        ];
+        this.filesystemCenter = { value: '-', unit: '', pct: `(${format(usedPct, '%')})` };
+      } else {
+        this.filesystemBreakdown = [];
+        this.filesystemCenter = { value: '-', unit: '', pct: '' };
+      }
       this.cpuUsageSeries = series('cpu_pct_of_request');
       this.memUsageSeries = series('memory_pct_of_request');
       this.networkIncoming = series('network_rx_bytes_per_sec').map(value => value * 8 / 1e6);
       this.networkOutgoing = series('network_tx_bytes_per_sec').map(value => value * 8 / 1e6);
-      this.xLabels = points.map(point => new Date(point.time_bucket)
-        .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      this.xLabels = getK8sChartTickIndexes(points.length).map(index =>
+        parseK8sTimeBucket(points[index].time_bucket)
+          ?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '-'
+      );
       this.cpuRequestsLine = typeof chart.cpuRequestCores === 'number' ? 100 : null;
       this.cpuLimitsLine = typeof chart.cpuLimitLinePct === 'number' ? chart.cpuLimitLinePct : null;
       this.memRequestsLine = typeof chart.memoryRequestBytes === 'number' ? 100 : null;
@@ -618,6 +661,7 @@ export class PodDetailsComponent implements OnInit {
   }
 
   conicGradient(segments: DonutSegment[]): string {
+    if (!segments.length) return 'conic-gradient(#e2e8f0 0% 100%)';
     let acc = 0;
     const parts = segments.map(s => {
       const start = acc;

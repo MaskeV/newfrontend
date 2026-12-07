@@ -303,6 +303,12 @@ button, input, select, textarea {
     text-overflow: ellipsis;
 }
 
+.data-unavailable {
+    color: #64748b;
+    font-size: 12px;
+    text-align: center;
+}
+
 /* Donut Card Layout */
 .summary-card.donut-card {
     flex-direction: row;

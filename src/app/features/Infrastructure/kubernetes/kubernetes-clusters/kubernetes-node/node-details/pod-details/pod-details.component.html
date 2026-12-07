@@ -301,8 +301,9 @@
                     <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Breakdown</div>
                 </div>
                 <div class="donut-body">
+                    <p *ngIf="cpuBreakdown.length === 0" class="data-unavailable">CPU breakdown is unavailable.</p>
                     <div class="donut" [style.background]="conicGradient(cpuBreakdown)"
-                        [title]="'CPU Breakdown: User (' + cpuBreakdown[0].value + '), System (' + cpuBreakdown[1].value + ')'">
+                        [title]="'CPU Breakdown: Used (' + (cpuBreakdown[0]?.value || '-') + '), Available (' + (cpuBreakdown[1]?.value || '-') + ')'">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ cpuBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ cpuBreakdownCenter.unit }}</div>
@@ -324,8 +325,9 @@
                     <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Breakdown</div>
                 </div>
                 <div class="donut-body">
+                    <p *ngIf="memBreakdown.length === 0" class="data-unavailable">Memory breakdown is unavailable.</p>
                     <div class="donut" [style.background]="conicGradient(memBreakdown)"
-                        [title]="'Memory Breakdown: Used (' + memBreakdown[0].value + '), Cache (' + memBreakdown[1].value + ')'">
+                        [title]="'Memory Breakdown: Used (' + (memBreakdown[0]?.value || '-') + '), Available (' + (memBreakdown[1]?.value || '-') + ')'">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ memBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ memBreakdownCenter.unit }}</div>
@@ -349,7 +351,7 @@
                 </div>
                 <div class="donut-body">
                     <div class="donut" [style.background]="conicGradient(filesystemBreakdown)"
-                        [title]="'Filesystem Usage: Used (' + filesystemBreakdown[0].value + '), Available (' + filesystemBreakdown[1].value + ')'">
+                        [title]="'Filesystem Usage: Used (' + (filesystemBreakdown[0]?.value || '-') + '), Available (' + (filesystemBreakdown[1]?.value || '-') + ')'">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ filesystemCenter.value }}</div>
                             <div class="donut-center-unit">{{ filesystemCenter.unit }}</div>
@@ -468,7 +470,7 @@
                                 <td>{{ c.memUsage }}</td>
                             </tr>
                             <tr *ngIf="filteredContainers.length === 0">
-                                <td colspan="6" class="empty-state">No container data available.</td>
+                                <td colspan="7" class="empty-state">No container data available.</td>
                             </tr>
                         </tbody>
                     </table>

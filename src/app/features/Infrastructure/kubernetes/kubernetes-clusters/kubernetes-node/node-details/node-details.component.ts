@@ -3,7 +3,13 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
-import { dash, K8sApiService, K8S_TIME_RANGES } from '../../../../../../services/k8s-api.service';
+import {
+  dash,
+  getK8sChartTickIndexes,
+  K8sApiService,
+  K8S_TIME_RANGES,
+  parseK8sTimeBucket
+} from '../../../../../../services/k8s-api.service';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -466,7 +472,8 @@ export class NodeDetailsComponent implements OnInit {
   }
 
   private buildCharts(response: any): Chart[] {
-    const points = Array.isArray(response?.series) ? response.series : [];
+    const series = response?.series ?? response?.serviceResponse?.series;
+    const points = Array.isArray(series) ? series : [];
     const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1): Chart | null => {
       const rows = points.filter((point: any) => typeof point[field] === 'number');
       if (!rows.length) return null;
@@ -476,8 +483,12 @@ export class NodeDetailsComponent implements OnInit {
       const chart: Chart = {
         title, icon, iconColor: color, max, unit, ticks,
         series: [{ name: title, color, area: true, data: values }],
-        timeLabels: rows.map((point: any) => new Date(point.time_bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
-        tooltipTimeLabels: rows.map((point: any) => new Date(point.time_bucket).toLocaleString())
+        timeLabels: rows.map((point: any) =>
+          parseK8sTimeBucket(point.time_bucket)?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '-'
+        ),
+        tooltipTimeLabels: rows.map((point: any) =>
+          parseK8sTimeBucket(point.time_bucket)?.toLocaleString() ?? '-'
+        )
       };
       this.buildChart(chart);
       return chart;
@@ -524,9 +535,9 @@ export class NodeDetailsComponent implements OnInit {
     const y = (v: number) => B - (v / c.max) * H;
     c.yTicks = c.ticks.map(t => ({ y: y(t), label: t + c.unit }));
     const labels = c.timeLabels || [];
-    c.xTicks = labels.map((label, i) => ({
+    c.xTicks = getK8sChartTickIndexes(labels.length).map(i => ({
       x: labels.length <= 1 ? L + W / 2 : L + (i * W) / (labels.length - 1),
-      label
+      label: labels[i]
     }));
     c.series.forEach(s => {
       const pts = s.data.map((v, i) => `${(s.data.length <= 1 ? L + W / 2 : L + (i * W) / (s.data.length - 1)).toFixed(1)} ${y(v).toFixed(1)}`);

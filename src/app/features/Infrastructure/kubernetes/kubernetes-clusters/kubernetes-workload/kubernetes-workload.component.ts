@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, num } from '../../../../../services/k8s-api.service';
+import { K8sApiService, K8S_TIME_RANGES, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
 
 
 type WorkloadType = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'CronJob' | 'ReplicaSet';
@@ -75,6 +75,7 @@ export class KubernetesWorkloadComponent implements OnInit {
   loading = false;
   loadError = false;
   searchTerm = '';
+  summary: K8sWorkloadSummary | null = null;
 
   // ---- Summary data (replace with API data) ----
   totalWorkloads = 0;
@@ -145,12 +146,21 @@ export class KubernetesWorkloadComponent implements OnInit {
 
   /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
   load(): void {
-    if (!this.selectedCluster) return;
+    this.clearCountData();
+    if (!this.selectedCluster) {
+      this.loading = false;
+      return;
+    }
     this.loading = true;
     this.loadError = false;
 
     this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
-      if (!c) { this.loadError = true; return; }
+      if (!c) {
+        this.loading = false;
+        this.loadError = true;
+        return;
+      }
+      this.summary = c;
       const total = num(c.totalWorkloads);
       this.totalWorkloads = total;
       this.stats = [
@@ -166,14 +176,17 @@ export class KubernetesWorkloadComponent implements OnInit {
         ...this.typeStats.map(t => ({ label: t.label, type: t.type, count: t.count }))];
       this.donutSegments = this.buildDonut();
       this.statusStats = [
-        { label: 'Running', count: num(c.podsRunning), color: '#1fb85b' },
-        { label: 'Pending', count: num(c.podsPending), color: '#f7941d' },
-        { label: 'Failed', count: num(c.podsFailed), color: '#ef3b3b' },
-        { label: 'Updating', count: num(c.updatingWorkloads), color: '#8b5cf6' }
+        { label: 'Healthy', count: num(c.byStatus?.['Healthy']), color: '#1fb85b' },
+        { label: 'Degraded', count: num(c.byStatus?.['Degraded']), color: '#ef3b3b' },
+        { label: 'Updating', count: num(c.byStatus?.['Updating']), color: '#8b5cf6' },
+        { label: 'Completed', count: num(c.byStatus?.['Completed']), color: '#94a3b8' }
       ];
       const palette = ['#2f6df6', '#1fb85b', '#f7941d', '#8b5cf6', '#cbd2df'];
       this.namespaces = (c.byNamespace ?? []).slice(0, 5)
         .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
+    }, () => {
+      this.loading = false;
+      this.loadError = true;
     });
 
     this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
@@ -426,6 +439,17 @@ export class KubernetesWorkloadComponent implements OnInit {
     this.rows = filtered.slice(start, start + this.pageSize);
   }
 
+  private clearCountData(): void {
+    this.summary = null;
+    this.totalWorkloads = 0;
+    this.stats = [];
+    this.typeStats = [];
+    this.tabs = [];
+    this.statusStats = [];
+    this.namespaces = [];
+    this.donutSegments = [];
+  }
+
   hoveredType: WorkloadType | null = null;
 
   onSegmentHover(type: WorkloadType): void {
@@ -457,7 +481,7 @@ export class KubernetesWorkloadComponent implements OnInit {
     let travelled = 0;
 
     return this.typeStats.map(t => {
-      const length = (t.count / this.totalWorkloads) * this.circumference;
+      const length = this.totalWorkloads > 0 ? (t.count / this.totalWorkloads) * this.circumference : 0;
       const segment = {
         color: t.color,
         dash: `${Math.max(length - gap, 0)} ${this.circumference}`,
@@ -469,5 +493,21 @@ export class KubernetesWorkloadComponent implements OnInit {
       travelled += length;
       return segment;
     });
+  }
+
+  countPercent(count: number | null | undefined, total: number | null | undefined): number | null {
+    return count != null && total != null && total > 0 ? (count / total) * 100 : null;
+  }
+
+  countDifference(total: number | null | undefined, count: number | null | undefined): number | '-' {
+    return total != null && count != null ? total - count : '-';
+  }
+
+  percentDash(value: number | null | undefined): string {
+    return value == null ? '0 100' : `${value} 100`;
+  }
+
+  formatPercent(value: number | null | undefined): string {
+    return value == null ? '-' : `${Math.round(value)}%`;
   }
 }

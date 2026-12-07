@@ -27,6 +27,51 @@ export function k8sRange(label: string): { st: string; et: string } {
   return { st: fmt(st), et: fmt(et) };
 }
 
+export function parseK8sTimeBucket(value: unknown): Date | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  if (typeof value !== 'string' || !value.trim()) return null;
+
+  const compact = value.trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?$/);
+  if (compact) {
+    const [, year, month, day, hour, minute, second] = compact;
+    const date = new Date(
+      Number(year),
+      Number(month) - 1,
+      Number(day),
+      Number(hour),
+      Number(minute),
+      Number(second || 0)
+    );
+    if (
+      date.getFullYear() !== Number(year) ||
+      date.getMonth() !== Number(month) - 1 ||
+      date.getDate() !== Number(day) ||
+      date.getHours() !== Number(hour) ||
+      date.getMinutes() !== Number(minute) ||
+      date.getSeconds() !== Number(second || 0)
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function getK8sChartTickIndexes(length: number, maxTicks = 5): number[] {
+  const count = Math.max(1, Math.floor(maxTicks));
+  if (length <= 0) return [];
+  if (length <= count) return Array.from({ length }, (_, index) => index);
+  if (count === 1) return [Math.floor((length - 1) / 2)];
+  return Array.from({ length: count }, (_, index) =>
+    Math.round(index * (length - 1) / (count - 1))
+  );
+}
+
 /** Show "-" for a missing value. */
 export function dash(v: any, suffix = ''): string {
   return v === null || v === undefined || v === '' ? '-' : `${v}${suffix}`;
@@ -44,7 +89,8 @@ export interface K8sInventoryCluster {
   provider: string;
   providerIcon: 'azure' | 'gcp' | 'aws' | 'generic';
   clusterIcon: 'aks' | 'gke' | 'eks' | 'cube';
-  version: string;
+  version: string | null;
+  distribution?: string | null;
   namespaces: number;
   workloads: number;
   services: number;
@@ -81,6 +127,25 @@ export interface K8sClusterSummary {
   deploymentsUnhealthy: number;
   services: number;
   health: string;
+}
+
+export interface K8sWorkloadSummary {
+  totalWorkloads: number;
+  healthyWorkloads: number;
+  healthyPct: number;
+  workloadsWithIssues: number;
+  issuesPct: number;
+  updatingWorkloads: number;
+  updatingPct: number;
+  totalPods: number;
+  podsRunning: number;
+  podsPending: number;
+  podsFailed: number;
+  podsSucceeded: number;
+  podsUnknown: number;
+  byType: Record<string, number>;
+  byStatus: Record<string, number>;
+  byNamespace: { name: string; workloads: number }[];
 }
 
 /**
@@ -123,7 +188,7 @@ export class K8sApiService {
   countNode(node: string, range: string) { return this.get('count/node', { node, ...k8sRange(range) }); }
   countNamespaces(cluster: string, range: string) { return this.get('count/namespaces', { cluster, ...k8sRange(range) }); }
   countNamespace(cluster: string, namespace: string, range: string) { return this.get('count/namespace', { cluster, namespace, ...k8sRange(range) }); }
-  countWorkloads(cluster: string, range: string, namespace?: string) { return this.get('count/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  countWorkloads(cluster: string, range: string, namespace?: string) { return this.get<K8sWorkloadSummary>('count/workloads', { cluster, namespace, ...k8sRange(range) }); }
   countWorkload(cluster: string, namespace: string, kind: string, name: string, range: string) { return this.get('count/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
   countPod(cluster: string, namespace: string, pod: string, range: string) { return this.get('count/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
 

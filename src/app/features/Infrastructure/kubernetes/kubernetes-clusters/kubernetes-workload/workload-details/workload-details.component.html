@@ -32,12 +32,15 @@
             <div class="title-info">
                 <div class="name-line">
                     <h1>{{ workload.name }}</h1>
-                    <span class="badge-running">{{ workload.status }}</span>
+                    <span [ngClass]="statusBadgeClass">{{ workload.status }}</span>
                 </div>
                 <div class="kind">{{ workload.kind }}</div>
                 <div class="meta">
-                    <span>Namespace: <a class="blue" (click)="onNamespaceClick(workload.namespace)"
-                            style="cursor: pointer;">{{ workload.namespace }}</a></span><span class="sep"></span>
+                    <span>Namespace:
+                        <a *ngIf="workload.namespace !== '-'" class="blue" (click)="onNamespaceClick(workload.namespace)"
+                            style="cursor: pointer;">{{ workload.namespace }}</a>
+                        <b *ngIf="workload.namespace === '-'">{{ workload.namespace }}</b>
+                    </span><span class="sep"></span>
                     <span>Replicas: <b>{{ workload.replicas }}</b></span><span class="sep"></span>
                     <span>Age: <b>{{ workload.age }}</b></span><span class="sep"></span>
                     <span>Labels: {{ workload.labels }}</span><span class="sep"></span>
@@ -46,6 +49,8 @@
             </div>
         </div>
     </section>
+    <div class="empty-state" *ngIf="loading">Loading workload data…</div>
+    <div class="empty-state" *ngIf="loadError">{{ loadError }}</div>
 
     <!-- KPI cards (strictly in one line) -->
     <section class="kpis">
@@ -105,15 +110,7 @@
                 <h2>Resource analysis</h2>
                 <p class="muted">CPU and memory usage for all pods of this workload.</p>
             </div>
-            <div class="head-controls">
-                <span class="muted">View as</span>
-                <button class="select wide">% of allocated <svg class="ico-chev" viewBox="0 0 24 24">
-                        <path [attr.d]="icons['chevDown']" />
-                    </svg></button>
-                <button class="select wide">No aggregation <svg class="ico-chev" viewBox="0 0 24 24">
-                        <path [attr.d]="icons['chevDown']" />
-                    </svg></button>
-            </div>
+            <div class="head-controls"><span class="muted">Values shown as a percentage of workload requests.</span></div>
         </div>
 
         <div class="chart-grid">
@@ -129,8 +126,8 @@
                     </div>
                 </div>
                 <div class="line-chart">
-                    <div class="y-axis"><span *ngFor="let y of [180,120,60,0]">{{ y }} %</span></div>
-                    <div class="svg-wrap" (mousemove)="onChartMouseMove($event)" (mouseleave)="onChartMouseLeave()">
+                    <div class="y-axis"><span *ngFor="let tick of c.yTicks">{{ tick.value }} %</span></div>
+                    <div class="svg-wrap" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave()">
 
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
                         <div class="chart-tooltip-box" [class.visible]="c.hovered" [style.left.%]="c.tooltipLeft"
@@ -144,15 +141,16 @@
                         </div>
 
                         <svg viewBox="0 0 700 120" preserveAspectRatio="none">
-                            <line *ngFor="let y of [0,40,80,120]" x1="0" [attr.y1]="y" x2="700" [attr.y2]="y"
+                            <line *ngFor="let tick of c.yTicks" x1="0" [attr.y1]="tick.y" x2="700" [attr.y2]="tick.y"
                                 class="grid" />
                             <ng-container *ngFor="let s of c.series">
-                                <polyline [attr.points]="line(s.data, 700, 120, 0, 180)" fill="none"
+                                <polyline [attr.points]="line(s.data, 700, 120, 0, c.maxValue)" fill="none"
                                     [attr.stroke]="s.color" stroke-width="1.5"
                                     [attr.stroke-dasharray]="s.dashed ? '5 4' : null" />
                             </ng-container>
-                            <polygon [attr.points]="area(c.series[0].data, 700, 120, 0, 180)" fill="#38bdf8"
-                                opacity="0.15" />
+                            <polygon *ngIf="c.series.length && (c.series[0]?.data?.length ?? 0) > 1"
+                                [attr.points]="area(c.series[0]?.data ?? [], 700, 120, 0, c.maxValue)"
+                                fill="#38bdf8" opacity="0.15" />
 
                             <!-- Vertical guide line (Animated: only on hover) -->
                             <line *ngIf="c.hovered" class="chart-guide-line" [class.visible]="c.hovered"
@@ -168,7 +166,10 @@
                             </ng-container>
                         </svg>
                     </div>
-                    <div class="x-axis"><span *ngFor="let t of times">{{ t }}</span></div>
+                    <div class="x-axis"><span *ngFor="let t of axisLabels(c.times)">{{ t }}</span></div>
+                </div>
+                <div class="empty-state" *ngIf="!c.series.length">
+                    Usage data is not available.
                 </div>
                 <div class="legend">
                     <span *ngFor="let s of c.series">
@@ -181,28 +182,49 @@
 
     <!-- Breakdown row -->
     <section class="breakdown">
-        <div class="card" *ngFor="let d of donuts">
+        <div class="card" *ngFor="let resource of resourceMetrics">
             <div class="card-head">
                 <div class="card-title">
                     <span class="ico-box blue">
-                        <svg viewBox="0 0 24 24">
-                            <path [attr.d]="icons[d.icon]" />
-                        </svg>
+                        <svg viewBox="0 0 24 24"><path [attr.d]="icons[resource.icon]" /></svg>
                     </span>
-                    <span>{{ d.title }}</span>
+                    <span>{{ resource.title }}</span>
                 </div>
             </div>
             <div class="donut-row">
-                <div class="donut" [style.background]="gradient(d.segments)">
-                    <div class="donut-hole">
-                        <b>{{ d.center }}</b><span>{{ d.unit }}</span><span>({{ d.pct }})</span>
-                    </div>
+                <div class="donut" [style.background]="resource.pieStyle" *ngIf="resource.hasPie">
+                    <div class="donut-hole"><b>{{ resource.usage }}</b><span>Usage</span></div>
                 </div>
-                <ul class="donut-legend">
-                    <li *ngFor="let s of d.segments">
-                        <i [style.background]="s.color"></i><span>{{ s.label }}</span><em>{{ s.text }}</em>
+                <div class="empty-state" *ngIf="!resource.hasPie">Usage data is not available.</div>
+                <ul class="donut-legend" *ngIf="resource.hasPie">
+                    <li *ngFor="let segment of resource.pieSegments">
+                        <i [style.background]="segment.color"></i>
+                        <span>{{ segment.label }}</span>
+                        <em>{{ segment.text }}</em>
                     </li>
                 </ul>
+            </div>
+            <div class="resource-stats">
+                <div><span>Usage</span><b>{{ resource.usage }}</b></div>
+                <div><span>Request</span><b>{{ resource.request }}</b></div>
+                <div><span>Limit</span><b>{{ resource.limit }}</b></div>
+                <div><span>{{ resource.remainingLabel }}</span><b>{{ resource.remaining }}</b></div>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-head">
+                <div class="card-title">
+                    <span class="ico-box blue">
+                        <svg viewBox="0 0 24 24"><path [attr.d]="icons['disk']" /></svg>
+                    </span>
+                    <span>Filesystem usage</span>
+                </div>
+            </div>
+            <div class="empty-state" *ngIf="filesystemUsed === '-'">Filesystem usage is unavailable.</div>
+            <div class="resource-stats" *ngIf="filesystemUsed !== '-'">
+                <div><span>Used</span><b>{{ filesystemUsed }}</b></div>
+                <div><span>Capacity</span><b>-</b></div>
+                <p class="muted">Capacity is not collected by the backend.</p>
             </div>
         </div>
 
@@ -218,7 +240,7 @@
                 </div>
             </div>
             <div class="line-chart small">
-                <div class="y-axis"><span *ngFor="let y of ['300 Mbps','200 Mbps','100 Mbps','0 Mbps']">{{ y }}</span>
+                <div class="y-axis"><span *ngFor="let y of [netChart.maxValue, netChart.maxValue * 0.66, netChart.maxValue * 0.33, 0]">{{ y | number:'1.0-4' }} Mbps</span>
                 </div>
                 <div class="svg-wrap" (mousemove)="onNetMouseMove($event)" (mouseleave)="onNetMouseLeave()">
 
@@ -229,17 +251,15 @@
                         <div class="tooltip-row" *ngFor="let s of netChart.series">
                             <span class="tooltip-dot" [style.background]="s.color"></span>
                             <span class="tooltip-metric">{{ s.name }}</span>
-                            <span class="tooltip-value">{{ s.hoverVal }} Mbps</span>
+                            <span class="tooltip-value">{{ s.hoverVal | number:'1.0-4' }} Mbps</span>
                         </div>
                     </div>
 
                     <svg viewBox="0 0 300 100" preserveAspectRatio="none">
                         <line *ngFor="let y of [0,33,66,100]" x1="0" [attr.y1]="y" x2="300" [attr.y2]="y"
                             class="grid" />
-                        <polyline [attr.points]="line(netChart.series[1].data, 300, 100, 0, 300)" fill="none"
-                            stroke="#2f80ed" stroke-width="1.5" />
-                        <polyline [attr.points]="line(netChart.series[0].data, 300, 100, 0, 300)" fill="none"
-                            stroke="#f59e0b" stroke-width="1.5" />
+                        <polyline *ngFor="let s of netChart.series" [attr.points]="line(s.data, 300, 100, 0, netChart.maxValue)"
+                            fill="none" [attr.stroke]="s.color" stroke-width="1.5" />
 
                         <!-- Vertical guide line (Animated: only on hover) -->
                         <line *ngIf="netChart.hovered" class="chart-guide-line" [class.visible]="netChart.hovered"
@@ -255,11 +275,13 @@
                         </ng-container>
                     </svg>
                 </div>
-                <div class="x-axis"><span *ngFor="let t of times">{{ t }}</span></div>
+                <div class="x-axis"><span *ngFor="let t of axisLabels(netChart.times)">{{ t }}</span></div>
+            </div>
+            <div class="empty-state" *ngIf="!netChart.series.length">
+                Network data is not available.
             </div>
             <div class="legend">
-                <span><em style="color:#f59e0b">✚</em> Incoming (Mbps)</span>
-                <span><em style="color:#2f80ed">✚</em> Outgoing (Mbps)</span>
+                <span *ngFor="let s of netChart.series"><em [style.color]="s.color">━</em> {{ s.name }} (Mbps)</span>
             </div>
         </div>
     </section>
@@ -323,18 +345,29 @@
                         </tr>
                     </thead>
                     <tbody>
+                        <tr *ngIf="podsUnavailable"><td colspan="9" class="empty-state">Pod data is unavailable.</td></tr>
                         <tr *ngFor="let p of pagedPods">
-                            <td><a class="blue font-medium" (click)="onPodClick(p.name)" style="cursor: pointer;"
-                                    [title]="'Pod: ' + p.name + ' | Status: ' + p.status">{{ p.name }}</a></td>
-                            <td class="ok" [title]="'Status: ' + p.status"><i class="dot"></i> {{ p.status }}</td>
+                            <td>
+                                <a *ngIf="p.name !== '-'" class="blue font-medium" (click)="onPodClick(p.name)"
+                                    style="cursor: pointer;" [title]="'Pod: ' + p.name + ' | Status: ' + p.status">{{ p.name }}</a>
+                                <span *ngIf="p.name === '-'">{{ p.name }}</span>
+                            </td>
+                            <td [ngClass]="{'ok': p.status === 'Running', 'warning': p.status === 'Pending' || p.status === 'Failed'}"
+                                [title]="'Status: ' + p.status"><i class="dot"></i> {{ p.status }}</td>
                             <td [title]="'Ready containers: ' + p.ready">{{ p.ready }}</td>
                             <td [title]="'Restarts: ' + p.restarts">{{ p.restarts }}</td>
                             <td [title]="'Age: ' + p.age">{{ p.age }}</td>
-                            <td><a class="blue" (click)="onNodeClick(p.node)" style="cursor: pointer;"
-                                    [title]="'Node: ' + p.node">{{ p.node }}</a></td>
+                            <td>
+                                <a *ngIf="p.node !== '-'" class="blue" (click)="onNodeClick(p.node)"
+                                    style="cursor: pointer;" [title]="'Node: ' + p.node">{{ p.node }}</a>
+                                <span *ngIf="p.node === '-'">{{ p.node }}</span>
+                            </td>
                             <td [title]="'IP: ' + p.ip">{{ p.ip }}</td>
                             <td [title]="'CPU (avg): ' + p.cpu">{{ p.cpu }}</td>
                             <td [title]="'Memory (avg): ' + p.mem">{{ p.mem }}</td>
+                        </tr>
+                        <tr *ngIf="!podsUnavailable && pagedPods.length === 0">
+                            <td colspan="9" class="empty-state">No pods found for this workload.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -421,14 +454,21 @@
                         </tr>
                     </thead>
                     <tbody>
+                        <tr *ngIf="servicesUnavailable"><td colspan="6" class="empty-state">Related service data is unavailable.</td></tr>
                         <tr *ngFor="let s of pagedServices">
-                            <td><a class="blue font-medium" (click)="onServiceClick(s.name)" style="cursor: pointer;">{{
-                                    s.name }}</a></td>
+                            <td>
+                                <a *ngIf="s.name !== '-'" class="blue font-medium" (click)="onServiceClick(s.name)"
+                                    style="cursor: pointer;">{{ s.name }}</a>
+                                <span *ngIf="s.name === '-'">{{ s.name }}</span>
+                            </td>
                             <td>{{ s.type }}</td>
                             <td>{{ s.clusterIp }}</td>
                             <td>{{ s.externalIp }}</td>
                             <td>{{ s.ports }}</td>
                             <td>{{ s.age }}</td>
+                        </tr>
+                        <tr *ngIf="!servicesUnavailable && pagedServices.length === 0">
+                            <td colspan="6" class="empty-state">No related services found.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -525,11 +565,12 @@
                         </tr>
                     </thead>
                     <tbody>
+                        <tr *ngIf="eventsUnavailable"><td colspan="5" class="empty-state">Event data is unavailable.</td></tr>
                         <ng-container *ngFor="let e of pagedEvents; let idx = index">
                             <tr>
                                 <td class="nowrap col-timestamp">{{ e.time }}</td>
                                 <td class="col-type">
-                                    <span class="event-badge" [ngClass]="e.type === 'Warning' ? 'warning' : 'normal'">{{
+                                    <span class="event-badge" [ngClass]="e.type === 'Warning' ? 'warning' : e.type === 'Normal' ? 'normal' : ''">{{
                                         e.type }}</span>
                                 </td>
                                 <td class="col-reason"><b>{{ e.reason }}</b></td>
@@ -553,8 +594,8 @@
                                 </td>
                             </tr>
                         </ng-container>
-                        <tr *ngIf="pagedEvents.length === 0">
-                            <td colspan="5" class="empty-state">No events found matching your filter</td>
+                        <tr *ngIf="!eventsUnavailable && pagedEvents.length === 0">
+                            <td colspan="5" class="empty-state">No events found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -594,7 +635,7 @@
                             <path [attr.d]="icons['grid']" />
                         </svg>
                     </span>
-                    <div><b>Logs</b><small>Streaming pod stdout</small></div>
+                    <div><b>Logs</b><small>Container log streams</small></div>
                 </div>
                 <div class="card-head-actions">
                     <div class="k8s-table-search">
@@ -647,13 +688,14 @@
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap col-timestamp">{{ l.time }}</td>
                             <td class="code-msg col-log-msg" [title]="l.msg">
-                                <span class="log-level-tag" [ngClass]="(l.level || 'INFO').toLowerCase()">{{ l.level ||
-                                    'INFO' }}</span>
+                                <span class="log-level-tag">{{ l.stream }}</span>
+                                <span>{{ l.pod }}</span>
                                 {{ l.msg }}
                             </td>
                         </tr>
-                        <tr *ngIf="pagedLogs.length === 0">
-                            <td colspan="2" class="empty-state">No logs found matching your filter</td>
+                        <tr *ngIf="logsUnavailable"><td colspan="2" class="empty-state">Log data is unavailable.</td></tr>
+                        <tr *ngIf="!logsUnavailable && pagedLogs.length === 0">
+                            <td colspan="2" class="empty-state">No logs found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -697,14 +739,14 @@
                     <div><b>YAML</b><small>{{ workload.kind }} Manifest</small></div>
                 </div>
                 <div class="yaml-actions">
-                    <button class="icon-btn sm blue" type="button" aria-label="Copy" (click)="copyYaml()"
+                    <button class="icon-btn sm blue" type="button" aria-label="Copy" (click)="copyYaml()" [disabled]="!yaml.length"
                         [title]="copiedYaml ? 'Copied to clipboard!' : 'Copy YAML'">
                         <svg class="ico-action" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path [attr.d]="copiedYaml ? icons['check'] : icons['copy']" />
                         </svg>
                         <span *ngIf="copiedYaml" class="copy-feedback">Copied!</span>
                     </button>
-                    <button class="icon-btn sm blue" type="button" aria-label="Download" (click)="downloadYaml()"
+                    <button class="icon-btn sm blue" type="button" aria-label="Download" (click)="downloadYaml()" [disabled]="!yaml.length"
                         title="Download YAML file">
                         <svg class="ico-action" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <path [attr.d]="icons['download']" />
@@ -718,8 +760,8 @@
                     </button>
                 </div>
             </div>
-            <pre
-                class="yaml"><code><span *ngFor="let l of yaml; let i = index" class="yl"><i>{{ i + 1 }}</i>{{ l }}</span></code></pre>
+            <div class="empty-state" *ngIf="!yaml.length">Manifest YAML is not provided by the backend.</div>
+            <pre *ngIf="yaml.length" class="yaml"><code><span *ngFor="let l of yaml; let i = index" class="yl"><i>{{ i + 1 }}</i>{{ l }}</span></code></pre>
         </div>
     </section>
 
@@ -740,7 +782,7 @@
                     </div>
                 </div>
                 <div class="yaml-modal-actions">
-                    <button class="modal-btn" (click)="copyYaml()"
+                    <button class="modal-btn" (click)="copyYaml()" [disabled]="!yaml.length"
                         [title]="copiedYaml ? 'Copied!' : 'Copy to clipboard'">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
                             stroke-width="2">
@@ -748,7 +790,7 @@
                         </svg>
                         <span>{{ copiedYaml ? 'Copied!' : 'Copy YAML' }}</span>
                     </button>
-                    <button class="modal-btn" (click)="downloadYaml()" title="Download YAML file">
+                    <button class="modal-btn" (click)="downloadYaml()" [disabled]="!yaml.length" title="Download YAML file">
                         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor"
                             stroke-width="2">
                             <path [attr.d]="icons['download']" />
@@ -765,11 +807,11 @@
                 </div>
             </div>
             <div class="yaml-modal-body">
-                <pre
-                    class="yaml yaml-modal-code"><code><span *ngFor="let l of yaml; let i = index" class="yl"><i>{{ i + 1 }}</i>{{ l }}</span></code></pre>
+                <div class="empty-state" *ngIf="!yaml.length">Manifest YAML is not provided by the backend.</div>
+                <pre *ngIf="yaml.length" class="yaml yaml-modal-code"><code><span *ngFor="let l of yaml; let i = index" class="yl"><i>{{ i + 1 }}</i>{{ l }}</span></code></pre>
             </div>
             <div class="yaml-modal-footer">
-                <span>Format: YAML (Kubernetes API v1)</span>
+                <span>Manifest data is not collected by the backend.</span>
                 <span class="press-esc">Press <kbd>Esc</kbd> or click Close to exit</span>
             </div>
         </div>
@@ -858,7 +900,7 @@
                             <tr>
                                 <td class="nowrap">{{ e.time }}</td>
                                 <td>
-                                    <span class="event-badge" [ngClass]="e.type === 'Warning' ? 'warning' : 'normal'">{{
+                                    <span class="event-badge" [ngClass]="e.type === 'Warning' ? 'warning' : e.type === 'Normal' ? 'normal' : ''">{{
                                         e.type }}</span>
                                 </td>
                                 <td><b>{{ e.reason }}</b></td>
@@ -882,8 +924,9 @@
                                 </td>
                             </tr>
                         </ng-container>
-                        <tr *ngIf="pagedEvents.length === 0">
-                            <td colspan="5" class="empty-state">No events found matching your filter</td>
+                        <tr *ngIf="eventsUnavailable"><td colspan="5" class="empty-state">Event data is unavailable.</td></tr>
+                        <tr *ngIf="!eventsUnavailable && pagedEvents.length === 0">
+                            <td colspan="5" class="empty-state">No events found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -926,7 +969,7 @@
                         </svg>
                     </span>
                     <div>
-                        <h3>{{ workload.name }} - Streaming Logs</h3>
+                        <h3>{{ workload.name }} - Logs</h3>
                         <span class="modal-meta-badge">{{ filteredLogs.length }} log entries | {{ workload.kind }} ({{
                             workload.namespace }})</span>
                     </div>
@@ -983,13 +1026,14 @@
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap">{{ l.time }}</td>
                             <td class="code-msg full" [title]="l.msg">
-                                <span class="log-level-tag" [ngClass]="(l.level || 'INFO').toLowerCase()">{{ l.level ||
-                                    'INFO' }}</span>
+                                <span class="log-level-tag">{{ l.stream }}</span>
+                                <span>{{ l.pod }}</span>
                                 {{ l.msg }}
                             </td>
                         </tr>
-                        <tr *ngIf="pagedLogs.length === 0">
-                            <td colspan="2" class="empty-state">No logs found matching your filter</td>
+                        <tr *ngIf="logsUnavailable"><td colspan="2" class="empty-state">Log data is unavailable.</td></tr>
+                        <tr *ngIf="!logsUnavailable && pagedLogs.length === 0">
+                            <td colspan="2" class="empty-state">No logs found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>

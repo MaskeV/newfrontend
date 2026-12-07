@@ -381,6 +381,24 @@ h1 {
     font-size: 11px;
 }
 
+.badge-warning,
+.badge-neutral {
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-weight: 600;
+    font-size: 11px;
+}
+
+.badge-warning {
+    background: #fef3c7;
+    color: #b45309;
+}
+
+.badge-neutral {
+    background: #e2e8f0;
+    color: #475569;
+}
+
 .kind {
     color: var(--muted);
     margin: 2px 0 6px;
@@ -869,6 +887,27 @@ h1 {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
     margin-bottom: 14px;
+}
+
+.resource-stats {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 2px 2px;
+}
+
+.resource-stats > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.resource-stats > div span {
+    color: #64748b;
+}
+
+.resource-stats p {
+    margin: 4px 0 0;
 }
 
 .donut-row {

@@ -3,14 +3,27 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
+import { forkJoin } from 'rxjs';
+import { K8sApiService, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
 
-interface Segment { label: string; text: string; pct: number; color: string; }
+interface ResourceMetric {
+  title: string;
+  icon: string;
+  usage: string;
+  request: string;
+  limit: string;
+  remaining: string;
+  remainingLabel: string;
+  hasPie: boolean;
+  pieStyle: string;
+  pieSegments: { label: string; text: string; color: string }[];
+}
 
 interface UsageSeries {
   name: string;
   color: string;
   dashed: boolean;
-  data: number[];
+  data: (number | null)[];
   hoverVal?: number;
   hoverY?: number;
 }
@@ -20,10 +33,48 @@ interface UsageChart {
   icon: string;
   color: string;
   series: UsageSeries[];
+  times: string[];
+  maxValue: number;
+  yTicks: { value: number; y: number }[];
   hovered?: boolean;
   hoverCursorX?: number;
   hoverTime?: string;
   tooltipLeft?: number;
+}
+
+interface WorkloadPodRow {
+  name: string;
+  status: string;
+  ready: string;
+  restarts: string;
+  age: string;
+  node: string;
+  ip: string;
+  cpu: string;
+  mem: string;
+}
+
+interface WorkloadServiceRow {
+  name: string;
+  type: string;
+  clusterIp: string;
+  externalIp: string;
+  ports: string;
+  age: string;
+}
+
+interface WorkloadEventRow {
+  time: string;
+  type: string;
+  reason: string;
+  message: string;
+}
+
+interface WorkloadLogRow {
+  time: string;
+  pod: string;
+  stream: string;
+  msg: string;
 }
 
 @Component({
@@ -34,20 +85,33 @@ interface UsageChart {
   styleUrls: ['./workload-details.component.css'],
 })
 export class WorkloadDetailsComponent implements OnInit {
-  breadcrumbs = ['Kubernetes', 'aks-live', 'Namespaces', 'astroshop', 'Workloads', 'dynatrace-operator'];
+  breadcrumbs: string[] = ['Kubernetes', 'Cluster', 'Namespaces', 'Namespace', 'Workloads', 'Workload'];
+  cluster = '';
+  loading = true;
+  loadError = '';
+  timeRange = 'Last 30 minutes';
+  podsUnavailable = false;
+  servicesUnavailable = false;
+  eventsUnavailable = false;
+  logsUnavailable = false;
+  filesystemUsed = '-';
 
   workload = {
-    name: 'dynatrace-operator',
-    status: 'Running',
-    kind: 'Deployment',
-    namespace: 'astoshop',
-    replicas: '1 / 1',
-    age: '16 d 6 h',
-    labels: 'app=dynatrace-operator, env=uat',
-    selector: 'app=dynatrace-operator',
+    name: 'Workload',
+    status: '-',
+    kind: '-',
+    namespace: '-',
+    replicas: '-',
+    age: '-',
+    labels: '-',
+    selector: '-',
   };
 
-  times = ['14:00', '14:15', '14:30', '14:45', '15:00', '15:15', '15:30', '15:45'];
+  get statusBadgeClass(): string {
+    const status = this.workload.status.toLowerCase();
+    if (['running', 'healthy', 'completed', 'ready'].includes(status)) return 'badge-running';
+    return status === '-' ? 'badge-neutral' : 'badge-warning';
+  }
 
   icons: Record<string, string> = {
     cpu: 'M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM10 10h4v4h-4z',
@@ -75,187 +139,519 @@ export class WorkloadDetailsComponent implements OnInit {
     arrowLeft: 'M19 12H5 M12 19l-7-7 7-7'
   };
 
-  kpis = [
-    { label: 'Replicas', value: '1 / 1', icon: 'cube', tone: 'tone-blue', sub: 'Available', danger: false },
-    { label: 'Total Pods', value: '1', icon: 'pods', tone: 'tone-blue', sub: 'Running 1 | Failed 0', danger: false },
-    { label: 'CPU Usage (avg)', value: '28.2 mCores', icon: 'cpu', tone: 'tone-blue', sub: '↓ 12% vs last 2h', danger: false },
-    { label: 'Memory Usage (avg)', value: '47.9 MiB', icon: 'memory', tone: 'tone-purple', sub: '↓ 8% vs last 2h', danger: false },
-    { label: 'Restarts (total)', value: '4', icon: 'refresh', tone: 'tone-orange', sub: 'Last 7 days', danger: false },
-    { label: 'Workload Status', value: 'Healthy', icon: 'check', tone: 'tone-green', sub: 'All checks passing', danger: false },
+  kpis: { label: string; value: string; icon: string; tone: string; sub: string; danger: boolean }[] = [
+    { label: 'Replicas', value: '-', icon: 'cube', tone: 'tone-blue', sub: 'Unavailable', danger: false },
+    { label: 'Total Pods', value: '-', icon: 'pods', tone: 'tone-blue', sub: 'Unavailable', danger: false },
+    { label: 'CPU Usage (avg)', value: '-', icon: 'cpu', tone: 'tone-blue', sub: 'Change unavailable', danger: false },
+    { label: 'Memory Usage (avg)', value: '-', icon: 'memory', tone: 'tone-purple', sub: 'Change unavailable', danger: false },
+    { label: 'Restarts (total)', value: '-', icon: 'refresh', tone: 'tone-orange', sub: 'Unavailable', danger: false },
+    { label: 'Workload Status', value: '-', icon: 'check', tone: 'tone-green', sub: 'Unavailable', danger: false },
   ];
 
   usageCharts: UsageChart[] = [
-    {
-      title: 'CPU Usage (% of allocated)', icon: 'cpu', color: '#0ea5e9',
-      series: [
-        { name: 'CPU usage', color: '#38bdf8', dashed: false, data: this.wave(60, 28, 3, 7) },
-        { name: 'CPU requests', color: '#2f80ed', dashed: true, data: Array(60).fill(150) },
-        { name: 'CPU limits', color: '#c026d3', dashed: true, data: Array(60).fill(90) },
-      ],
-    },
-    {
-      title: 'Memory Usage (% of allocated)', icon: 'memory', color: '#16a34a',
-      series: [
-        { name: 'Memory usage', color: '#38bdf8', dashed: false, data: this.wave(60, 30, 3, 9) },
-        { name: 'Memory requests', color: '#c026d3', dashed: true, data: Array(60).fill(90) },
-        { name: 'Memory limits', color: '#2f80ed', dashed: true, data: Array(60).fill(150) },
-      ],
-    },
+    this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
+    this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
   ];
 
-  donuts: { title: string; icon: string; center: string; unit: string; pct: string; segments: Segment[] }[] = [
-    {
-      title: 'CPU Breakdown', icon: 'cpu', center: '28.2', unit: 'mCores', pct: '18.8%',
-      segments: [
-        { label: 'User', text: '12.4 mCores (44.0%)', pct: 44, color: '#2f80ed' },
-        { label: 'System', text: '8.1 mCores (28.7%)', pct: 28.7, color: '#f59e0b' },
-        { label: 'I/O Wait', text: '2.3 mCores (8.2%)', pct: 8.2, color: '#ec4899' },
-        { label: 'Idle', text: '5.4 mCores (19.1%)', pct: 19.1, color: '#cbd5e1' },
-      ],
-    },
-    {
-      title: 'Memory Breakdown', icon: 'memory', center: '47.9', unit: 'MiB', pct: '37.4%',
-      segments: [
-        { label: 'Used', text: '47.9 MiB (37.4%)', pct: 37.4, color: '#10b981' },
-        { label: 'Cache', text: '38.2 MiB (29.8%)', pct: 29.8, color: '#2f80ed' },
-        { label: 'Buffers', text: '12.1 MiB (9.4%)', pct: 9.4, color: '#a855f7' },
-        { label: 'Free', text: '30.4 MiB (23.4%)', pct: 23.4, color: '#cbd5e1' },
-      ],
-    },
-  ];
+  resourceMetrics: ResourceMetric[] = [];
 
   openExportMenu: string | null = null;
 
-  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService) {
-    this.updateYaml();
-    this.donuts.push({
-      title: 'Filesystem Usage', icon: 'disk', center: '1.2', unit: 'GiB', pct: '24.0%',
-      segments: [
-        { label: 'Used', text: '1.2 GiB (24.0%)', pct: 24, color: '#2f80ed' },
-        { label: 'Available', text: '3.8 GiB (76.0%)', pct: 76, color: '#cbd5e1' },
-        { label: 'Capacity', text: '5.0 GiB (100%)', pct: 0, color: '#94a3b8' },
-      ],
-    });
-  }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private exportService: ExportService,
+    private k8sApi: K8sApiService
+  ) {}
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe(params => {
-      const name = params.get('name') || params.get('workload');
-      if (name) {
-        this.workload.name = name;
-        if (this.breadcrumbs && this.breadcrumbs.length > 0) {
-          this.breadcrumbs[this.breadcrumbs.length - 1] = name;
-        }
-        this.workload.labels = `app=${name}, env=uat`;
-        this.workload.selector = `app=${name}`;
-        this.pods = [
-          {
-            name: `${name}-d5bf5484-k4z8c`, status: 'Running', ready: '1/1', restarts: 0, age: '16 d 6 h',
-            node: 'aks-default-24770...', ip: '10.244.1.133', cpu: '28.2 mCores', mem: '47.9 MiB',
-          },
-          {
-            name: `${name}-d5bf5484-9r2pl`, status: 'Running', ready: '1/1', restarts: 0, age: '16 d 6 h',
-            node: 'aks-default-24771...', ip: '10.244.1.134', cpu: '24.1 mCores', mem: '42.3 MiB',
-          }
-        ];
-        this.podsList = this.pods.map(p => p.name);
-        this.selectedLogPod = this.podsList[0];
-        if (this.services && this.services.length > 0) {
-          this.services[0].name = name;
-        }
-        this.updateYaml();
-      }
-      const kind = params.get('type') || params.get('kind');
-      if (kind) {
-        this.workload.kind = kind;
-        this.updateYaml();
-      }
-      const ns = params.get('namespace');
-      if (ns) {
-        this.workload.namespace = ns;
-        if (this.breadcrumbs && this.breadcrumbs.length >= 4) {
-          this.breadcrumbs[3] = ns;
-        }
-        this.updateYaml();
-      }
-      const status = params.get('status');
-      if (status) {
-        this.workload.status = status;
-      }
-      const pods = params.get('pods');
-      if (pods) {
-        this.workload.replicas = pods;
-        if (this.kpis && this.kpis[0]) {
-          this.kpis[0].value = pods;
-        }
-      }
-      const age = params.get('age');
-      if (age) {
-        this.workload.age = age;
-        if (this.pods && this.pods.length > 0) {
-          this.pods[0].age = age;
-        }
-      }
+      this.workload.name = params.get('name') || params.get('workload') || '-';
+      this.workload.namespace = params.get('namespace') || '-';
+      this.workload.kind = params.get('type') || params.get('kind') || '-';
+      this.cluster = params.get('cluster') || '';
+      this.breadcrumbs = [
+        'Kubernetes',
+        this.cluster || 'Cluster',
+        'Namespaces',
+        this.workload.namespace,
+        'Workloads',
+        this.workload.name,
+      ];
+      this.loadWorkload();
     });
   }
 
-  netIn = this.wave(40, 200, 25, 11);
-  netOut = this.wave(40, 160, 25, 12);
+  private loadId = 0;
+
+  private loadWorkload(): void {
+    const requestId = ++this.loadId;
+    const { name, kind, namespace } = this.workload;
+    this.loading = true;
+    this.loadError = '';
+    this.yaml = [];
+    this.workload.status = '-';
+    this.workload.replicas = '-';
+    this.workload.age = '-';
+    this.workload.labels = '-';
+    this.workload.selector = '-';
+    this.setUnavailableState();
+
+    if (!this.cluster || !namespace || namespace === '-' || !name || name === '-' || !kind || kind === '-') {
+      this.loading = false;
+      this.loadError = 'Cluster, namespace, workload name, and kind are required to load workload details.';
+      return;
+    }
+
+    forkJoin({
+      detail: this.k8sApi.detailsWorkload(this.cluster, namespace, kind, name, this.timeRange),
+      count: this.k8sApi.countWorkload(this.cluster, namespace, kind, name, this.timeRange),
+      chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, this.timeRange),
+      pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind, this.timeRange),
+      services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind, this.timeRange),
+      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind, this.timeRange),
+      logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind, this.timeRange),
+    }).subscribe({
+      next: response => {
+        if (requestId !== this.loadId) return;
+        this.loading = false;
+        this.applyWorkloadResponse(response);
+      },
+      error: error => {
+        if (requestId !== this.loadId) return;
+        console.error('Failed to load Kubernetes workload details', error);
+        this.loading = false;
+        this.loadError = 'Unable to load workload details. Please try again later.';
+        this.setUnavailableState();
+      },
+    });
+  }
+
+  private applyWorkloadResponse(response: {
+    detail: unknown;
+    count: unknown;
+    chart: unknown;
+    pods: unknown;
+    services: unknown;
+    events: unknown;
+    logs: unknown;
+  }): void {
+    const detail = this.asRecord(response.detail);
+    const count = this.asRecord(response.count);
+    this.updateSummary(detail, count);
+    this.updateCharts(response.chart, detail);
+
+    const detailPods = Array.isArray(detail['pods']) ? detail['pods'] : null;
+    const podRows = Array.isArray(response.pods) ? response.pods : detailPods;
+    this.podsUnavailable = podRows === null;
+    this.pods = podRows ? podRows.map(row => this.mapPod(row)) : [];
+    this.servicesUnavailable = !Array.isArray(response.services);
+    this.services = Array.isArray(response.services) ? response.services.map(row => this.mapService(row)) : [];
+    this.eventsUnavailable = !Array.isArray(response.events);
+    this.events = Array.isArray(response.events) ? response.events.map(row => this.mapEvent(row)) : [];
+    this.logsUnavailable = !Array.isArray(response.logs);
+    this.logs = Array.isArray(response.logs) ? response.logs.map(row => this.mapLog(row)) : [];
+
+    if (count['found'] === false) {
+      this.loadError = 'The requested workload was not found.';
+    } else if (!response.detail && !response.count) {
+      this.loadError = 'Workload summary data is unavailable.';
+    }
+  }
+
+  private setUnavailableState(): void {
+    this.kpis = [
+      { label: 'Replicas', value: '-', icon: 'cube', tone: 'tone-blue', sub: 'Unavailable', danger: false },
+      { label: 'Total Pods', value: '-', icon: 'pods', tone: 'tone-blue', sub: 'Unavailable', danger: false },
+      { label: 'CPU Usage (avg)', value: '-', icon: 'cpu', tone: 'tone-blue', sub: 'Unavailable', danger: false },
+      { label: 'Memory Usage (avg)', value: '-', icon: 'memory', tone: 'tone-purple', sub: 'Unavailable', danger: false },
+      { label: 'Restarts (total)', value: '-', icon: 'refresh', tone: 'tone-orange', sub: 'Unavailable', danger: false },
+      { label: 'Workload Status', value: '-', icon: 'check', tone: 'tone-green', sub: 'Unavailable', danger: false },
+    ];
+    this.usageCharts = [
+      this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
+      this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
+    ];
+    this.netChart.series = [];
+    this.netChart.times = [];
+    this.netChart.maxValue = 100;
+    this.netChart.hovered = false;
+    this.pods = [];
+    this.services = [];
+    this.events = [];
+    this.logs = [];
+    this.resourceMetrics = [];
+    this.filesystemUsed = '-';
+    this.podsUnavailable = true;
+    this.servicesUnavailable = true;
+    this.eventsUnavailable = true;
+    this.logsUnavailable = true;
+  }
+
+  private updateSummary(detail: Record<string, unknown>, count: Record<string, unknown>): void {
+    const cpu = this.asRecord(detail['cpu']);
+    const memory = this.asRecord(detail['memory']);
+    const filesystem = this.asRecord(detail['filesystem']);
+    const replicasReady = this.readNumber(count['replicasReady']);
+    const replicasDesired = this.readNumber(count['replicasDesired']);
+    const totalPods = this.readNumber(count['totalPods']);
+    const runningPods = this.readNumber(count['podsRunning']);
+    const pendingPods = this.readNumber(count['podsPending']);
+    const failedPods = this.readNumber(count['podsFailed']);
+    const cpuAvg = this.readNumber(count['cpuMillicoresAvgPerPod']);
+    const memoryAvg = this.readNumber(count['memoryBytesAvgPerPod']);
+    const restartTotal = this.readNumber(count['restartsTotal']) ??
+      this.readNumber(this.asRecord(detail['restarts'])['total']);
+    const status = this.displayValue(count['status'] ?? detail['status']);
+    const statusReason = this.displayValue(count['statusReason'] ?? detail['statusReason']);
+    const resolvedTotalPods = totalPods ?? (Array.isArray(detail['pods']) ? detail['pods'].length : null);
+
+    this.workload.name = this.displayValue(detail['name'] ?? this.workload.name);
+    this.workload.kind = this.displayValue(detail['kind'] ?? this.workload.kind);
+    this.workload.namespace = this.displayValue(detail['namespace'] ?? this.workload.namespace);
+    this.workload.status = status;
+    this.workload.replicas = replicasReady !== null && replicasDesired !== null
+      ? `${replicasReady} / ${replicasDesired}`
+      : '-';
+    this.workload.age = this.displayValue(detail['age']);
+    this.workload.labels = '-';
+    this.workload.selector = '-';
+    this.filesystemUsed = this.formatBytes(filesystem['usedBytes']);
+    const cpuRequest = this.readNumber(cpu['requestCores']);
+    const cpuLimit = this.readNumber(cpu['limitCores']);
+    const memoryRequest = this.readNumber(memory['requestBytes']);
+    const memoryLimit = this.readNumber(memory['limitBytes']);
+    this.resourceMetrics = [
+      this.createResourceMetric(
+        'CPU allocation', 'cpu', this.readNumber(cpu['usageCores']), cpuRequest, cpuLimit,
+        cpuRequest ?? cpuLimit, cpuRequest !== null ? 'Remaining request' : 'Remaining limit',
+        value => this.formatCores(value), '#2f80ed'
+      ),
+      this.createResourceMetric(
+        'Memory allocation', 'memory', this.readNumber(memory['workingSetBytes']), memoryRequest, memoryLimit,
+        memoryLimit ?? memoryRequest, memoryLimit !== null ? 'Remaining limit' : 'Remaining request',
+        value => this.formatBytes(value), '#10b981'
+      ),
+    ];
+
+    this.kpis = [
+      {
+        label: 'Replicas', value: this.workload.replicas, icon: 'cube', tone: 'tone-blue',
+        sub: this.workload.replicas === '-' ? 'Unavailable' : 'Ready / desired', danger: false,
+      },
+      {
+        label: 'Total Pods', value: resolvedTotalPods === null ? '-' : String(resolvedTotalPods),
+        icon: 'pods', tone: 'tone-blue',
+        sub: runningPods !== null
+          ? `Running ${runningPods}${pendingPods !== null ? ` | Pending ${pendingPods}` : ''}${failedPods !== null ? ` | Failed ${failedPods}` : ''}`
+          : 'Phase counts unavailable',
+        danger: false,
+      },
+      {
+        label: cpuAvg === null ? 'CPU Usage (total)' : 'CPU Usage (avg)',
+        value: cpuAvg === null ? this.formatCores(cpu['usageCores']) : `${this.formatNumber(cpuAvg)} mCores`,
+        icon: 'cpu', tone: 'tone-blue',
+        sub: cpuAvg === null ? 'Average unavailable' : this.formatPercentText(count['cpuChangePct'], 'change'),
+        danger: false,
+      },
+      {
+        label: memoryAvg === null ? 'Memory Usage (total)' : 'Memory Usage (avg)',
+        value: memoryAvg === null ? this.formatBytes(memory['workingSetBytes']) : this.formatBytes(memoryAvg),
+        icon: 'memory', tone: 'tone-purple',
+        sub: memoryAvg === null ? 'Average unavailable' : this.formatPercentText(count['memoryChangePct'], 'change'),
+        danger: false,
+      },
+      {
+        label: 'Restarts (total)', value: restartTotal === null ? '-' : String(restartTotal),
+        icon: 'refresh', tone: 'tone-orange', sub: this.timeRange, danger: false,
+      },
+      {
+        label: 'Workload Status', value: status,
+        icon: 'check',
+        tone: ['running', 'healthy', 'completed', 'ready'].includes(status.toLowerCase()) ? 'tone-green' : 'tone-blue',
+        sub: statusReason, danger: status.toLowerCase() === 'failed',
+      },
+    ];
+  }
+
+  private createResourceMetric(
+    title: string,
+    icon: string,
+    usage: number | null,
+    request: number | null,
+    limit: number | null,
+    allocation: number | null,
+    remainingLabel: string,
+    formatValue: (value: number) => string,
+    usageColor: string
+  ): ResourceMetric {
+    const pieSegments: ResourceMetric['pieSegments'] = [];
+    let pieStyle = 'conic-gradient(#e2e8f0 0% 100%)';
+
+    if (usage !== null && allocation !== null && allocation > 0) {
+      const total = Math.max(usage, allocation);
+      const withinAllocation = Math.min(usage, allocation);
+      const aboveAllocation = Math.max(usage - allocation, 0);
+      const remaining = Math.max(allocation - usage, 0);
+      const parts = [
+        {
+          label: usage > allocation ? 'Within allocation' : 'Usage',
+          value: withinAllocation,
+          color: usageColor,
+        },
+        { label: 'Above allocation', value: aboveAllocation, color: '#f59e0b' },
+        { label: remainingLabel, value: remaining, color: '#cbd5e1' },
+      ].filter(part => part.value > 0);
+
+      let end = 0;
+      const stops = parts.map(part => {
+        const start = end;
+        end += part.value / total * 100;
+        pieSegments.push({
+          label: part.label,
+          text: `${formatValue(part.value)} (${this.formatNumber(part.value / total * 100)}%)`,
+          color: part.color,
+        });
+        return `${part.color} ${start}% ${end}%`;
+      });
+      pieStyle = `conic-gradient(${stops.join(', ')})`;
+    }
+
+    return {
+      title,
+      icon,
+      usage: usage === null ? '-' : formatValue(usage),
+      request: request === null ? '-' : formatValue(request),
+      limit: limit === null ? '-' : formatValue(limit),
+      remaining: usage === null || allocation === null ? '-' : formatValue(Math.max(allocation - usage, 0)),
+      remainingLabel,
+      hasPie: pieSegments.length > 0,
+      pieStyle,
+      pieSegments,
+    };
+  }
+
+  private updateCharts(chartResponse: unknown, detail: Record<string, unknown>): void {
+    const chart = this.asRecord(chartResponse);
+    const rawSeries = chart['series'];
+    const points = Array.isArray(rawSeries) ? rawSeries.map(point => this.asRecord(point)) : [];
+
+    const cpu = this.asRecord(detail['cpu']);
+    const memory = this.asRecord(detail['memory']);
+    const cpuRequest = this.readNumber(chart['cpuRequestCores']) ?? this.readNumber(cpu['requestCores']);
+    const memoryRequest = this.readNumber(chart['memoryRequestBytes']) ?? this.readNumber(memory['requestBytes']);
+    this.usageCharts = [
+      this.metricChart(
+        'CPU Usage (% of request)', 'cpu', '#0ea5e9', points, 'cpu_pct_of_request',
+        cpuRequest, this.readNumber(chart['cpuLimitLinePct']), '#38bdf8', '#2f80ed', '#c026d3'
+      ),
+      this.metricChart(
+        'Memory Usage (% of request)', 'memory', '#16a34a', points, 'memory_pct_of_request',
+        memoryRequest, this.readNumber(chart['memoryLimitLinePct']), '#38bdf8', '#c026d3', '#2f80ed'
+      ),
+    ];
+
+    const networkPoints = points.map(point => ({
+      time: this.formatChartTime(point['time_bucket']),
+      rx: this.readNumber(point['network_rx_bytes_per_sec']),
+      tx: this.readNumber(point['network_tx_bytes_per_sec']),
+    }));
+    const alignedNetworkPoints = networkPoints.filter(point => point.rx !== null || point.tx !== null);
+    const networkTimes = alignedNetworkPoints.map(point => point.time);
+    const rx = alignedNetworkPoints.map(point => point.rx === null ? null : point.rx * 8 / 1_000_000);
+    const tx = alignedNetworkPoints.map(point => point.tx === null ? null : point.tx * 8 / 1_000_000);
+    this.netChart = this.buildChart(
+      'Network I/O',
+      'network',
+      '#2f80ed',
+      networkTimes,
+      [
+        ...(rx.some(value => value !== null) ? [{ name: 'Incoming', color: '#f59e0b', dashed: false, data: rx }] : []),
+        ...(tx.some(value => value !== null) ? [{ name: 'Outgoing', color: '#2f80ed', dashed: false, data: tx }] : []),
+      ],
+      0
+    );
+    this.netChart.title = 'Network I/O (Mbps)';
+  }
+
+  private metricChart(
+    title: string,
+    icon: string,
+    color: string,
+    points: Record<string, unknown>[],
+    valueKey: string,
+    request: number | null,
+    limitPercent: number | null,
+    usageColor: string,
+    requestColor: string,
+    limitColor: string
+  ): UsageChart {
+    const values = points
+      .map(point => ({ value: this.readNumber(point[valueKey]), time: this.formatChartTime(point['time_bucket']) }))
+      .filter((point): point is { value: number; time: string } => point.value !== null);
+    const series: UsageSeries[] = [];
+    if (values.length) {
+      series.push({ name: 'Usage', color: usageColor, dashed: false, data: values.map(point => point.value) });
+      if (request !== null && request > 0) {
+        series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => 100) });
+      }
+      if (limitPercent !== null && request !== null && request > 0) {
+        series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limitPercent) });
+      }
+    }
+    return this.buildChart(title, icon, color, values.map(point => point.time), series);
+  }
+
+  private buildChart(
+    title: string,
+    icon: string,
+    color: string,
+    times: string[],
+    series: UsageSeries[],
+    minimumScale = 100
+  ): UsageChart {
+    const maxData = series
+      .flatMap(item => item.data)
+      .reduce<number>((max, value) => value === null ? max : Math.max(max, value), 0);
+    const maxValue = minimumScale === 0
+      ? (maxData > 0 ? maxData * 1.1 : 1)
+      : Math.max(minimumScale, Math.ceil(maxData / 50) * 50);
+    const yTicks = [0, 40, 80, 120].map(y => ({
+      y,
+      value: Math.round(maxValue * (1 - y / 120)),
+    }));
+    return { title, icon, color, times, series, maxValue, yTicks };
+  }
+
+  private emptyUsageChart(title: string, icon: string, color: string): UsageChart {
+    return this.buildChart(title, icon, color, [], []);
+  }
+
+  private mapPod(value: unknown): WorkloadPodRow {
+    const row = this.asRecord(value);
+    const ready = this.displayValue(row['ready']);
+    return {
+      name: this.displayValue(row['name']),
+      status: this.displayValue(row['status']),
+      ready,
+      restarts: this.displayValue(row['restarts']),
+      age: this.displayValue(row['age']),
+      node: this.displayValue(row['node']),
+      ip: this.displayValue(row['ip']),
+      cpu: this.formatMillicores(row['cpuMillicores']),
+      mem: this.formatBytes(row['memoryBytes']),
+    };
+  }
+
+  private mapService(value: unknown): WorkloadServiceRow {
+    const row = this.asRecord(value);
+    return {
+      name: this.displayValue(row['name']),
+      type: this.displayValue(row['type']),
+      clusterIp: this.displayValue(row['clusterIp']),
+      externalIp: this.displayValue(row['externalIp']),
+      ports: this.displayValue(row['ports']),
+      age: this.displayValue(row['age']),
+    };
+  }
+
+  private mapEvent(value: unknown): WorkloadEventRow {
+    const row = this.asRecord(value);
+    return {
+      time: this.formatDateTime(row['timestamp']),
+      type: this.displayValue(row['type']),
+      reason: this.displayValue(row['reason']),
+      message: this.displayValue(row['message']),
+    };
+  }
+
+  private mapLog(value: unknown): WorkloadLogRow {
+    const row = this.asRecord(value);
+    return {
+      time: this.formatDateTime(row['timestamp']),
+      pod: this.displayValue(row['pod']),
+      stream: this.displayValue(row['stream']),
+      msg: this.displayValue(row['message']),
+    };
+  }
+
+  private asRecord(value: unknown): Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+      ? value as Record<string, unknown>
+      : {};
+  }
+
+  private readNumber(value: unknown): number | null {
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  }
+
+  private displayValue(value: unknown): string {
+    if (value === null || value === undefined || value === '') return '-';
+    return String(value);
+  }
+
+  private formatNumber(value: number): string {
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(value);
+  }
+
+  private formatMillicores(value: unknown): string {
+    const number = this.readNumber(value);
+    return number === null ? '-' : `${this.formatNumber(number)} mCores`;
+  }
+
+  private formatCores(value: unknown): string {
+    const number = this.readNumber(value);
+    return number === null ? '-' : `${this.formatNumber(number * 1000)} mCores`;
+  }
+
+  private formatBytes(value: unknown): string {
+    const bytes = this.readNumber(value);
+    if (bytes === null) return '-';
+    if (Math.abs(bytes) >= 1024 ** 3) return `${this.formatNumber(bytes / (1024 ** 3))} GiB`;
+    if (Math.abs(bytes) >= 1024 ** 2) return `${this.formatNumber(bytes / (1024 ** 2))} MiB`;
+    if (Math.abs(bytes) >= 1024) return `${this.formatNumber(bytes / 1024)} KiB`;
+    return `${this.formatNumber(bytes)} B`;
+  }
+
+  private formatPercentText(value: unknown, suffix: string): string {
+    const percent = this.readNumber(value);
+    return percent === null ? `${suffix} unavailable` : `${this.formatNumber(percent)}% ${suffix}`;
+  }
+
+  private formatChartTime(value: unknown): string {
+    const parsed = parseK8sTimeBucket(value);
+    return parsed ? parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-';
+  }
+
+  private formatDateTime(value: unknown): string {
+    const parsed = parseK8sTimeBucket(value);
+    return parsed ? parsed.toLocaleString() : this.displayValue(value);
+  }
+
+  axisLabels(labels: string[]): string[] {
+    if (labels.length <= 8) return labels;
+    return Array.from({ length: 8 }, (_, index) =>
+      labels[Math.round(index * (labels.length - 1) / 7)]
+    );
+  }
 
   netChart: UsageChart = {
     title: 'Network I/O',
     icon: 'network',
     color: '#2f80ed',
-    series: [
-      { name: 'Incoming', color: '#f59e0b', dashed: false, data: this.netOut },
-      { name: 'Outgoing', color: '#2f80ed', dashed: false, data: this.netIn },
-    ],
+    series: [],
+    times: [],
+    maxValue: 1,
+    yTicks: [],
   };
 
-  pods = [
-    {
-      name: 'netraa-apm-d5bf5484-k4z8c', status: 'Running', ready: '1/1', restarts: 0, age: '16 d 6 h',
-      node: 'aks-default-24770...', ip: '10.244.1.133', cpu: '28.2 mCores', mem: '47.9 MiB',
-    },
-    {
-      name: 'netraa-apm-d5bf5484-9r2pl', status: 'Running', ready: '1/1', restarts: 0, age: '16 d 6 h',
-      node: 'aks-default-24771...', ip: '10.244.1.134', cpu: '24.1 mCores', mem: '42.3 MiB',
-    }
-  ];
-  podsList: string[] = ['netraa-apm-d5bf5484-k4z8c', 'netraa-apm-d5bf5484-9r2pl'];
-  selectedLogPod = 'netraa-apm-d5bf5484-k4z8c';
+  pods: WorkloadPodRow[] = [];
   logFilterText = '';
-  selectedLogLevel = 'All';
   isQueryRunning = false;
 
-  services = [{
-    name: 'netraa-apm', type: 'ClusterIP', clusterIp: '10.0.195.11', externalIp: '-',
-    ports: '443/TCP, 80/TCP', age: '16 d',
-  }];
-
-  events = [
-    { time: '2024-09-24 15:01:22', type: 'Normal', reason: 'ScalingReplicaSet', message: 'Scaled up replica set netraa-apm-d5bf5484 to 1' },
-    { time: '2024-09-24 14:56:18', type: 'Normal', reason: 'Pulled', message: 'Successfully pulled image "registry.netraa.io/apm/operator:v1.2.3"' },
-    { time: '2024-09-24 14:56:17', type: 'Normal', reason: 'Created', message: 'Created container netraa-apm' },
-    { time: '2024-09-24 14:56:17', type: 'Normal', reason: 'Started', message: 'Started container netraa-apm' },
-    { time: '2024-09-24 14:52:10', type: 'Normal', reason: 'Scheduled', message: 'Successfully assigned aks-live/netraa-apm to node aks-default-24770' },
-    { time: '2024-09-24 14:48:02', type: 'Warning', reason: 'BackOff', message: 'Back-off restarting failed container in pod netraa-apm' },
-    { time: '2024-09-24 14:40:15', type: 'Normal', reason: 'Killing', message: 'Stopping container netraa-apm-old' }
-  ];
-
-  logs = [
-    { time: '2024-09-24 15:15:02', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'INFO', msg: '[INFO ] Starting Dynatrace Operator v1.2.3' },
-    { time: '2024-09-24 15:15:03', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'INFO', msg: '[INFO ] Configuration loaded successfully from configmap' },
-    { time: '2024-09-24 15:15:05', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'INFO', msg: '[INFO ] Reconciling DynaKube custom resources' },
-    { time: '2024-09-24 15:15:06', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'DEBUG', msg: '[DEBUG] Watching Kubernetes events on cluster astoshop' },
-    { time: '2024-09-24 15:15:10', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'INFO', msg: '[INFO ] Reconcile completed in 2.3s' },
-    { time: '2024-09-24 15:15:15', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'INFO', msg: '[INFO ] All components are healthy' },
-    { time: '2024-09-24 15:16:01', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'WARN', msg: '[WARN ] Webhook certificate expires in 14 days' },
-    { time: '2024-09-24 15:16:22', pod: 'netraa-apm-d5bf5484-k4z8c', level: 'DEBUG', msg: '[DEBUG] Active connection pool: 8 active, 12 idle' },
-    { time: '2024-09-24 15:17:00', pod: 'netraa-apm-d5bf5484-9r2pl', level: 'INFO', msg: '[INFO ] Worker pod netraa-apm-d5bf5484-9r2pl initialized' },
-    { time: '2024-09-24 15:17:05', pod: 'netraa-apm-d5bf5484-9r2pl', level: 'DEBUG', msg: '[DEBUG] Heartbeat sent to control plane' },
-    { time: '2024-09-24 15:17:40', pod: 'netraa-apm-d5bf5484-9r2pl', level: 'ERROR', msg: '[ERROR] Failed to fetch metric stream: timeout 5000ms' }
-  ];
+  services: WorkloadServiceRow[] = [];
+  events: WorkloadEventRow[] = [];
+  logs: WorkloadLogRow[] = [];
 
   // Pods pagination
   podSearch = '';
@@ -505,10 +901,6 @@ export class WorkloadDetailsComponent implements OnInit {
   // Logs pagination & filtering
   logSearch = '';
 
-  onLogPodChange(): void {
-    this.logPage = 1;
-  }
-
   runLogQuery(): void {
     this.isQueryRunning = true;
     this.logPage = 1;
@@ -520,21 +912,7 @@ export class WorkloadDetailsComponent implements OnInit {
   get filteredLogs() {
     const qTop = this.logSearch.trim().toLowerCase();
     const qInline = this.logFilterText.trim().toLowerCase();
-    const level = this.selectedLogLevel;
-    const pod = this.selectedLogPod;
-
     return this.logs.filter(l => {
-      if (pod && l.pod && l.pod !== pod) {
-        return false;
-      }
-      if (level !== 'All') {
-        if (l.level && l.level !== level) {
-          return false;
-        }
-        if (!l.level && !l.msg.toUpperCase().includes(`[${level}`)) {
-          return false;
-        }
-      }
       if (qInline && !l.msg.toLowerCase().includes(qInline) && !l.time.toLowerCase().includes(qInline)) {
         return false;
       }
@@ -615,6 +993,7 @@ export class WorkloadDetailsComponent implements OnInit {
   isYamlFullscreen = false;
 
   copyYaml(): void {
+    if (!this.yaml.length) return;
     const text = this.yaml.join('\n');
     if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(text).then(() => {
@@ -652,6 +1031,7 @@ export class WorkloadDetailsComponent implements OnInit {
   }
 
   downloadYaml(): void {
+    if (!this.yaml.length) return;
     const text = this.yaml.join('\n');
     const blob = new Blob([text], { type: 'text/yaml;charset=utf-8;' });
     const filename = `${this.workload.name || 'manifest'}.yaml`;
@@ -768,7 +1148,7 @@ export class WorkloadDetailsComponent implements OnInit {
     const columns: ExportColumn<any>[] = [
       { header: 'Timestamp', field: 'time' },
       { header: 'Pod', field: 'pod' },
-      { header: 'Level', field: 'level' },
+      { header: 'Stream', field: 'stream' },
       { header: 'Log Message', field: 'msg' }
     ];
     const filename = `Logs_${this.workload.name || 'workload'}`;
@@ -792,107 +1172,38 @@ export class WorkloadDetailsComponent implements OnInit {
     }
   }
 
-  updateYaml(): void {
-    const name = this.workload.name || 'netraa-apm';
-    const kind = this.workload.kind || 'Deployment';
-    const ns = this.workload.namespace || 'aks-live';
-    this.yaml = [
-      'apiVersion: apps/v1',
-      `kind: ${kind}`,
-      'metadata:',
-      `  name: ${name}`,
-      `  namespace: ${ns}`,
-      '  labels:',
-      `    app: ${name}`,
-      `    app.kubernetes.io/name: ${name}`,
-      '    app.kubernetes.io/version: "1.2.3"',
-      '    app.kubernetes.io/managed-by: Helm',
-      'spec:',
-      '  replicas: 1',
-      '  strategy:',
-      '    type: RollingUpdate',
-      '    rollingUpdate:',
-      '      maxSurge: 1',
-      '      maxUnavailable: 0',
-      '  selector:',
-      '    matchLabels:',
-      `      app: ${name}`,
-      '  template:',
-      '    metadata:',
-      '      labels:',
-      `        app: ${name}`,
-      '    spec:',
-      '      containers:',
-      `      - name: ${name}`,
-      `        image: registry.netraa.io/apm/${name}:v1.2.3`,
-      '        imagePullPolicy: IfNotPresent',
-      '        ports:',
-      '        - containerPort: 8080',
-      '          name: http',
-      '          protocol: TCP',
-      '        - containerPort: 8443',
-      '          name: metrics',
-      '          protocol: TCP',
-      '        resources:',
-      '          limits:',
-      '            cpu: "500m"',
-      '            memory: "512Mi"',
-      '          requests:',
-      '            cpu: "100m"',
-      '            memory: "128Mi"',
-      '        livenessProbe:',
-      '          httpGet:',
-      '            path: /healthz',
-      '            port: 8080',
-      '          initialDelaySeconds: 15',
-      '          periodSeconds: 20',
-      '        readinessProbe:',
-      '          httpGet:',
-      '            path: /readyz',
-      '            port: 8080',
-      '          initialDelaySeconds: 5',
-      '          periodSeconds: 10'
-    ];
+  line(data: (number | null)[], w: number, h: number, min = 0, max = 180): string {
+    const points = data
+      .map((value, index) => value === null ? null : { value, index })
+      .filter((point): point is { value: number; index: number } => point !== null);
+    if (!points.length) return '';
+    const lo = min;
+    const hi = max > min ? max : min + 1;
+    const point = (value: number, index: number): string => {
+      const x = data.length === 1 ? w / 2 : (index / Math.max(data.length - 1, 1)) * w;
+      const y = h - ((value - lo) / (hi - lo)) * h;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    };
+    if (points.length === 1) {
+      const [x, y] = point(points[0].value, points[0].index).split(',').map(Number);
+      return `${Math.max(0, x - 1).toFixed(1)},${y.toFixed(1)} ${Math.min(w, x + 1).toFixed(1)},${y.toFixed(1)}`;
+    }
+    return points.map(item => point(item.value, item.index)).join(' ');
   }
 
-  /** Deterministic pseudo-random wave used for placeholder chart data. */
-  private wave(n: number, base: number, amp: number, seed: number): number[] {
-    return Array.from({ length: n }, (_, i) =>
-      base + Math.sin(i * 0.9 + seed) * amp * 0.6 + Math.cos(i * 2.3 + seed * 2) * amp * 0.4);
-  }
-
-  line(data: number[], w: number, h: number, min?: number, max?: number): string {
-    const lo = min ?? Math.min(...data) - 1;
-    const hi = max ?? Math.max(...data) + 1;
-    const step = w / (data.length - 1);
-    return data.map((v, i) => `${(i * step).toFixed(1)},${(h - ((v - lo) / (hi - lo)) * h).toFixed(1)}`).join(' ');
-  }
-
-  area(data: number[], w: number, h: number, min?: number, max?: number): string {
+  area(data: (number | null)[], w: number, h: number, min = 0, max = 180): string {
+    if (!data.length) return '';
     return `0,${h} ${this.line(data, w, h, min, max)} ${w},${h}`;
   }
 
-  gradient(segments: Segment[]): string {
-    const filled = segments.filter(s => s.pct > 0);
-    let acc = 0;
-    const stops = filled.map(s => {
-      const from = acc;
-      acc += s.pct;
-      return `${s.color} ${from}% ${acc}%`;
-    });
-    if (acc < 100) stops.push(`#e2e8f0 ${acc}% 100%`);
-    return `conic-gradient(${stops.join(', ')})`;
-  }
-
-  onChartMouseMove(event: MouseEvent): void {
+  onChartMouseMove(event: MouseEvent, chart: UsageChart): void {
+    if (!chart.series.length) return;
     const target = event.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const mouseX = event.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, mouseX / rect.width));
 
     const svgX = +((pct * 700).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct);
-
     let tooltipPct = pct * 100;
     if (pct > 0.5) {
       tooltipPct = Math.max(2, pct * 100 - 46);
@@ -901,28 +1212,19 @@ export class WorkloadDetailsComponent implements OnInit {
     }
 
     this.netChart.hovered = false;
-    // Synchronize hover state across both CPU Usage and Memory Usage graphs simultaneously
     this.usageCharts.forEach(c => {
-      c.hovered = true;
+      c.hovered = c.series.length > 0;
+      if (!c.hovered) return;
       c.hoverCursorX = svgX;
-      c.hoverTime = timeLabel;
+      c.hoverTime = this.getTimeLabelForPct(pct, c.times);
       c.tooltipLeft = tooltipPct;
 
       c.series.forEach(s => {
-        let val: number;
-        if (!s.data || s.data.length === 0) {
-          val = 0;
-        } else if (s.data.length === 1 || s.data.length === 2) {
-          val = s.data[0];
-        } else {
-          const idxFloat = pct * (s.data.length - 1);
-          const idxLow = Math.floor(idxFloat);
-          const idxHigh = Math.min(s.data.length - 1, Math.ceil(idxFloat));
-          const fraction = idxFloat - idxLow;
-          val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
-        }
+        if (!s.data.length) return;
+        const val = this.valueAtPercent(s.data, pct);
+        if (val === null) return;
         s.hoverVal = +(val.toFixed(1));
-        s.hoverY = Math.max(4, Math.min(116, +((120 - (s.hoverVal / 180) * 120).toFixed(1))));
+        s.hoverY = Math.max(4, Math.min(116, +((120 - (val / c.maxValue) * 120).toFixed(1))));
       });
     });
   }
@@ -934,13 +1236,14 @@ export class WorkloadDetailsComponent implements OnInit {
   }
 
   onNetMouseMove(event: MouseEvent): void {
+    if (!this.netChart.series.length) return;
     const target = event.currentTarget as HTMLElement;
     const rect = target.getBoundingClientRect();
     const mouseX = event.clientX - rect.left;
     const pct = Math.max(0, Math.min(1, mouseX / rect.width));
 
     const svgX = +((pct * 300).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct);
+    const timeLabel = this.getTimeLabelForPct(pct, this.netChart.times);
 
     let tooltipPct = pct * 100;
     if (pct > 0.45) {
@@ -957,20 +1260,11 @@ export class WorkloadDetailsComponent implements OnInit {
     this.netChart.tooltipLeft = tooltipPct;
 
     this.netChart.series.forEach(s => {
-      let val: number;
-      if (!s.data || s.data.length === 0) {
-        val = 0;
-      } else if (s.data.length === 1 || s.data.length === 2) {
-        val = s.data[0];
-      } else {
-        const idxFloat = pct * (s.data.length - 1);
-        const idxLow = Math.floor(idxFloat);
-        const idxHigh = Math.min(s.data.length - 1, Math.ceil(idxFloat));
-        const fraction = idxFloat - idxLow;
-        val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
-      }
-      s.hoverVal = +(val.toFixed(1));
-      s.hoverY = Math.max(3, Math.min(97, +((100 - (val / 300) * 100).toFixed(1))));
+      if (!s.data.length) return;
+      const val = this.valueAtPercent(s.data, pct);
+      if (val === null) return;
+      s.hoverVal = +(val.toFixed(4));
+      s.hoverY = Math.max(3, Math.min(97, +((100 - (val / this.netChart.maxValue) * 100).toFixed(1))));
     });
   }
 
@@ -978,14 +1272,23 @@ export class WorkloadDetailsComponent implements OnInit {
     this.netChart.hovered = false;
   }
 
-  private getTimeLabelForPct(pct: number): string {
-    const totalMins = Math.round(840 + pct * 105);
-    const hh = Math.floor(totalMins / 60);
-    const mm = totalMins % 60;
-    const nextMm = (mm + 1) % 60;
-    const nextHh = mm + 1 >= 60 ? (hh + 1) % 24 : hh;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `2024-09-24, ${pad(hh)}:${pad(mm)} – ${pad(nextHh)}:${pad(nextMm)}`;
+  private getTimeLabelForPct(pct: number, labels: string[]): string {
+    if (!labels.length) return '-';
+    const index = Math.round(pct * (labels.length - 1));
+    return labels[index] || '-';
+  }
+
+  private valueAtPercent(data: (number | null)[], pct: number): number | null {
+    const position = pct * (data.length - 1);
+    let left = Math.floor(position);
+    let right = Math.ceil(position);
+    while (left >= 0 && data[left] === null) left--;
+    while (right < data.length && data[right] === null) right++;
+    if (left < 0) return right < data.length ? data[right] : null;
+    if (right >= data.length) return data[left];
+    if (left === right) return data[left];
+    const fraction = (position - left) / (right - left);
+    return data[left]! * (1 - fraction) + data[right]! * fraction;
   }
 
   goBack(): void {
@@ -995,15 +1298,15 @@ export class WorkloadDetailsComponent implements OnInit {
   onBreadcrumbClick(crumb: string): void {
     if (crumb === 'Kubernetes') {
       this.router.navigate(['/kubernetes']);
-    } else if (crumb === 'aks-live') {
-      this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: 'aks-live' } });
+    } else if (crumb === this.cluster) {
+      this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: this.cluster } });
     } else if (crumb === 'Namespaces') {
-      this.router.navigate(['/kubernetes-namespace'], { queryParams: { cluster: 'aks-live' } });
+      this.router.navigate(['/kubernetes-namespace'], { queryParams: { cluster: this.cluster } });
     } else if (crumb === 'Workloads') {
-      this.router.navigate(['/kubernetes-workload'], { queryParams: { cluster: 'aks-live' } });
-    } else if (crumb === this.workload.namespace || crumb === 'astroshop' || crumb === 'astoshop') {
+      this.router.navigate(['/kubernetes-workload'], { queryParams: { cluster: this.cluster, namespace: this.workload.namespace } });
+    } else if (crumb === this.workload.namespace) {
       this.router.navigate(['/namespace-details'], {
-        queryParams: { namespace: this.workload.namespace || 'astroshop', name: this.workload.namespace || 'astroshop' }
+        queryParams: { namespace: this.workload.namespace, name: this.workload.namespace, cluster: this.cluster }
       });
     }
   }
@@ -1017,7 +1320,14 @@ export class WorkloadDetailsComponent implements OnInit {
   }
 
   onPodClick(podName: string): void {
-    this.router.navigate(['/pod-details'], { queryParams: { pod: podName, name: podName } });
+    this.router.navigate(['/pod-details'], {
+      queryParams: {
+        pod: podName,
+        name: podName,
+        namespace: this.workload.namespace,
+        cluster: this.cluster
+      }
+    });
   }
 
   onNamespaceClick(nsName: string): void {
@@ -1025,7 +1335,7 @@ export class WorkloadDetailsComponent implements OnInit {
       queryParams: {
         namespace: nsName,
         name: nsName,
-        cluster: 'aks-live'
+        cluster: this.cluster
       }
     });
   }

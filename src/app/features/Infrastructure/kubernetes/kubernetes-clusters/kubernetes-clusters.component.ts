@@ -2,9 +2,17 @@ import { Component, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
 import { ExportService, ExportColumn } from '../../../../services/export.service';
-import { K8sApiService, K8sClusterSummary } from '../../../../services/k8s-api.service';
+import {
+  getK8sChartTickIndexes,
+  K8sApiService,
+  K8sClusterSummary,
+  K8sInventoryCluster,
+  K8sWorkloadSummary,
+  parseK8sTimeBucket
+} from '../../../../services/k8s-api.service';
 
 /* ---------- Interfaces ---------- */
 interface Plot {
@@ -32,6 +40,7 @@ interface TrendChart {
   xTicks: { label: string; x: number }[];
   end: { x: number; y: number };
   values: number[];
+  timeLabels: string[];
   yMax: number;
   /* hover state */
   hovered: boolean;
@@ -54,6 +63,7 @@ interface TrendConfig {
   group: 'trend' | 'rst';
   color: string;
   values: number[];
+  timeLabels?: string[];
   yMax: number;
   yStep: number;
   suffix: string;
@@ -86,7 +96,7 @@ interface ConsumerPanel {
 interface NamespaceRow {
   name: string;
   value: string | number;
-  percent: number;
+  percent: number | null;
 }
 
 interface NamespaceMeta {
@@ -100,14 +110,10 @@ interface NamespaceMeta {
 interface NodeItem {
   name: string;
   status: string;
-  pods: number;
-  podsCapacity: number;
-  cpu: number;
-  memory: number;
-  cpuUsed: string;
-  cpuCap: string;
-  memUsed: string;
-  memCap: string;
+  pods: number | null;
+  podsCapacity: number | null;
+  cpu: number | null;
+  memory: number | null;
 }
 
 export interface ClusterMetaInfo {
@@ -116,13 +122,13 @@ export interface ClusterMetaInfo {
   providerCode: 'azure' | 'aws' | 'gcp' | 'generic';
   type: string;
   version: string;
-  status: 'Healthy' | 'Issues';
+  status: 'Healthy' | 'Issues' | 'Unknown';
   badgeColor: string;
 }
 
 export interface ClusterEvent {
   time: string;
-  type: 'Normal' | 'Warning';
+  type: 'Normal' | 'Warning' | 'Unknown';
   reason: string;
   object: string;
   namespace: string;
@@ -130,16 +136,11 @@ export interface ClusterEvent {
 }
 
 /* ---------- Chart helpers ---------- */
-const SPAN_MIN = 40; // chart time window (10:00 -> 10:40)
-
-function pad2(n: number): string {
-  return String(n).padStart(2, '0');
-}
-
 function buildPath(
   values: number[], x0: number, x1: number, y0: number, y1: number, min: number, max: number
 ): { line: string; area: string } {
   const n = values.length;
+  if (!n) return { line: '', area: '' };
   const span = max - min || 1;
   const pts = values.map((v, i) => {
     const x = x0 + (i * (x1 - x0)) / Math.max(1, n - 1);
@@ -160,13 +161,17 @@ function buildTrend(cfg: TrendConfig): TrendChart {
     yTicks.push({ label: `${t}${suffix}`, y: plot.b - (t / yMax) * (plot.b - plot.t) });
   }
 
-  const xTicks = [0, 10, 20, 30].map(m => ({
-    label: `10:${pad2(m)}`,
-    x: plot.l + (m / SPAN_MIN) * (plot.r - plot.l)
+  const timeLabels = cfg.timeLabels ?? [];
+  const xTicks = getK8sChartTickIndexes(timeLabels.length, 4).map(index => ({
+    label: timeLabels[index],
+    x: plot.l + (index / Math.max(1, timeLabels.length - 1)) * (plot.r - plot.l)
   }));
 
-  const last = values[values.length - 1];
-  const end = { x: plot.r, y: plot.b - (last / yMax) * (plot.b - plot.t) };
+  const last = values[values.length - 1] ?? 0;
+  const end = {
+    x: values.length === 1 ? plot.l : plot.r,
+    y: plot.b - (last / Math.max(1, yMax)) * (plot.b - plot.t)
+  };
 
   return {
     id: cfg.id,
@@ -181,11 +186,11 @@ function buildTrend(cfg: TrendConfig): TrendChart {
     plot,
     labelY: cfg.labelY,
     line, area, yTicks, xTicks, end,
-    values, yMax,
+    values, timeLabels, yMax,
     hovered: false,
     hoverX: end.x,
     hoverY: end.y,
-    hoverTime: '10:40',
+    hoverTime: timeLabels[timeLabels.length - 1] ?? '-',
     hoverBig: '',
     hoverRows: [],
     hoverNote: '',
@@ -204,8 +209,11 @@ function buildTrend(cfg: TrendConfig): TrendChart {
 export class KubernetesClustersComponent implements OnInit {
   selectedCluster = '';
   clusters: string[] = [];
+  private clusterStructure: Record<string, { nodeName: string; hostName: string }[]> = {};
   loading = false;
   loadError = '';
+  inventoryCluster: K8sInventoryCluster | null = null;
+  clusterSummaryAvailable = false;
   clusterSummary: K8sClusterSummary = {
     totalNodes: 0,
     totalPods: 0,
@@ -219,15 +227,70 @@ export class KubernetesClustersComponent implements OnInit {
     services: 0,
     health: 'Unknown'
   };
+  workloadSummary: K8sWorkloadSummary = {
+    totalWorkloads: 0,
+    healthyWorkloads: 0,
+    healthyPct: 0,
+    workloadsWithIssues: 0,
+    issuesPct: 0,
+    updatingWorkloads: 0,
+    updatingPct: 0,
+    totalPods: 0,
+    podsRunning: 0,
+    podsPending: 0,
+    podsFailed: 0,
+    podsSucceeded: 0,
+    podsUnknown: 0,
+    byType: {},
+    byStatus: {},
+    byNamespace: []
+  };
+  workloadSummaryAvailable = false;
+  nodesAvailable = false;
+  eventsUnavailable = false;
+
+  get nodeCount(): number | null {
+    if (this.clusterSummaryAvailable) return this.clusterSummary.totalNodes;
+    return this.nodesAvailable ? this.podsPerNode.length : null;
+  }
+
+  get podCount(): number | null {
+    if (this.workloadSummaryAvailable) return this.workloadSummary.totalPods;
+    return this.clusterSummaryAvailable ? this.clusterSummary.totalPods : null;
+  }
+
+  get runningPodCount(): number | null {
+    if (this.workloadSummaryAvailable) return this.workloadSummary.podsRunning;
+    return this.clusterSummaryAvailable ? this.clusterSummary.podsRunning : null;
+  }
+
+  get failedPodCount(): number | null {
+    if (this.workloadSummaryAvailable) return this.workloadSummary.podsFailed;
+    return this.clusterSummaryAvailable ? this.clusterSummary.podsFailed : null;
+  }
+
+  get namespaceCount(): number | null {
+    return this.clusterSummaryAvailable ? this.clusterSummary.namespaces : null;
+  }
+
+  get serviceCount(): number | null {
+    return this.clusterSummaryAvailable ? this.clusterSummary.services : null;
+  }
 
   get currentClusterInfo(): ClusterMetaInfo {
+    const status = this.inventoryCluster?.status
+      ?? (this.clusterSummaryAvailable
+        ? this.clusterSummary.health === 'Healthy'
+          ? 'Healthy'
+          : this.clusterSummary.health === 'Issues' ? 'Issues' : 'Unknown'
+        : 'Unknown');
     return {
       name: this.selectedCluster,
-      provider: 'Kubernetes',
-      providerCode: 'generic',
-      type: 'Cluster',
-      version: '-',
-      status: this.clusterSummary.health === 'Healthy' ? 'Healthy' : 'Issues',
+      provider: this.inventoryCluster?.provider ?? '-',
+      providerCode: this.inventoryCluster?.providerIcon ?? 'generic',
+      type: this.inventoryCluster?.distribution ?? '-',
+      version: this.inventoryCluster?.version ?? '-',
+      status,
       badgeColor: '#326ce5'
     };
   }
@@ -271,7 +334,8 @@ export class KubernetesClustersComponent implements OnInit {
   ngOnInit(): void {
     this.loading = true;
     this.api.clusters().subscribe(structure => {
-      this.clusters = Object.keys(structure ?? {});
+      this.clusterStructure = structure ?? {};
+      this.clusters = Object.keys(this.clusterStructure);
       this.route.queryParams.subscribe(params => {
         const requestedCluster = params['cluster'];
         const selectedCluster = this.clusters.includes(requestedCluster)
@@ -302,25 +366,72 @@ export class KubernetesClustersComponent implements OnInit {
     this.loading = true;
     this.loadError = '';
     this.clusterSummary = {
-      totalNodes: 0,
-      totalPods: 0,
-      podsRunning: 0,
-      podsPending: 0,
-      podsFailed: 0,
-      namespaces: 0,
-      deployments: 0,
-      deploymentsHealthy: 0,
-      deploymentsUnhealthy: 0,
-      services: 0,
-      health: 'Unknown'
+      totalNodes: 0, totalPods: 0, podsRunning: 0, podsPending: 0, podsFailed: 0,
+      namespaces: 0, deployments: 0, deploymentsHealthy: 0, deploymentsUnhealthy: 0,
+      services: 0, health: 'Unknown'
     };
-    this.api.countCluster(this.selectedCluster, 'Last 30 minutes').subscribe(summary => {
+    this.clusterSummaryAvailable = false;
+    this.inventoryCluster = null;
+    this.workloadSummary = {
+      totalWorkloads: 0, healthyWorkloads: 0, healthyPct: 0, workloadsWithIssues: 0,
+      issuesPct: 0, updatingWorkloads: 0, updatingPct: 0, totalPods: 0, podsRunning: 0,
+      podsPending: 0, podsFailed: 0, podsSucceeded: 0, podsUnknown: 0,
+      byType: {}, byStatus: {}, byNamespace: []
+    };
+    this.consumers = [];
+    this.podsPerNode = [];
+    this.clusterEvents = [];
+    this.workloadSummaryAvailable = false;
+    this.nodesAvailable = false;
+    this.eventsUnavailable = false;
+    this.updateClusterCharts(null);
+    const range = 'Last 30 minutes';
+    forkJoin({
+      inventory: this.api.inventoryClusters(),
+      cluster: this.api.countCluster(this.selectedCluster, range),
+      workloads: this.api.countWorkloads(this.selectedCluster, range),
+      chart: this.api.chartCluster(this.selectedCluster, range),
+      nodes: this.api.tableNodes(this.selectedCluster, range),
+      workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
+      events: this.api.tableClusterEvents(this.selectedCluster, range)
+    }).subscribe(data => {
       this.loading = false;
-      if (!summary) {
+      if (!data.cluster && !data.workloads) {
         this.loadError = `Could not load data for cluster "${this.selectedCluster}".`;
-        return;
       }
-      this.clusterSummary = summary;
+      const clusterHosts = this.clusterStructure[this.selectedCluster]?.map(node => node.hostName) ?? [];
+      this.inventoryCluster = data.inventory?.clusters?.find(cluster =>
+        cluster.name === this.selectedCluster || clusterHosts.includes(cluster.name)
+      ) ?? null;
+      if (data.cluster) {
+        this.clusterSummary = { ...this.clusterSummary, ...data.cluster };
+        this.clusterSummaryAvailable = true;
+      }
+      if (data.workloads) {
+        this.workloadSummaryAvailable = true;
+        this.workloadSummary = {
+          ...this.workloadSummary,
+          ...data.workloads,
+          byType: data.workloads.byType ?? {},
+          byStatus: data.workloads.byStatus ?? {},
+          byNamespace: Array.isArray(data.workloads.byNamespace) ? data.workloads.byNamespace : []
+        };
+      }
+      this.clusterSummary = {
+        ...this.clusterSummary,
+        totalPods: data.workloads?.totalPods ?? this.clusterSummary.totalPods,
+        podsRunning: data.workloads?.podsRunning ?? this.clusterSummary.podsRunning,
+        podsPending: data.workloads?.podsPending ?? this.clusterSummary.podsPending,
+        podsFailed: data.workloads?.podsFailed ?? this.clusterSummary.podsFailed,
+        namespaces: this.clusterSummary.namespaces
+      };
+      this.updateClusterCharts(data.chart);
+      this.updateConsumers(data.workloadsTable);
+      this.updateNodes(data.nodes);
+      this.nodesAvailable = data.nodes !== null;
+      this.clusterEvents = this.rowsFromResponse(data.events).map(row => this.mapEvent(row));
+      this.eventsUnavailable = data.events === null;
+      this.evPage = 1;
     });
   }
 
@@ -354,7 +465,7 @@ export class KubernetesClustersComponent implements OnInit {
       id: 'g-cpu', title: 'CPU Utilization', tipTitle: 'CPU Utilization',
       infoText: 'Cluster-wide CPU usage as a percentage of total allocatable CPU.',
       kind: 'cpu', group: 'trend', color: '#3b82f6',
-      values: [36, 38, 35, 40, 39, 43, 46, 52, 50, 57, 61, 57, 50, 45, 38, 35, 38],
+      values: [], timeLabels: [],
       yMax: 100, yStep: 25, suffix: '%',
       vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
     }),
@@ -362,7 +473,7 @@ export class KubernetesClustersComponent implements OnInit {
       id: 'g-mem', title: 'Memory Utilization', tipTitle: 'Memory Utilization',
       infoText: 'Cluster-wide memory usage as a percentage of total allocatable memory.',
       kind: 'mem', group: 'trend', color: '#22c55e',
-      values: [47, 48, 47, 50, 52, 51, 55, 56, 58, 59, 60, 66, 64, 65, 66, 68, 71],
+      values: [], timeLabels: [],
       yMax: 100, yStep: 25, suffix: '%',
       vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
     })
@@ -374,111 +485,200 @@ export class KubernetesClustersComponent implements OnInit {
 
   /* ---------- Row 2: Top consumers ---------- */
   private withBars(items: Omit<ConsumerRow, 'bar'>[]): ConsumerRow[] {
-    const max = Math.max(...items.map(i => parseFloat(i.value)));
-    return items.map(i => ({ ...i, bar: Math.round((parseFloat(i.value) / (max * 2)) * 100) }));
+    const max = Math.max(0, ...items.map(i => parseFloat(i.value) || 0));
+    return items.map(i => ({
+      ...i,
+      bar: max ? Math.round((parseFloat(i.value) / max) * 100) : 0
+    }));
   }
 
-  consumers: ConsumerPanel[] = [
-    {
-      title: 'Top CPU Consumers', kind: 'CPU', unit: 'cores', usageHeader: 'CPU Usage (Cores)', color: '#2563eb',
-      infoText: 'Workloads using the most CPU cores across the cluster.',
-      items: this.withBars([
-        { name: 'payment-service', namespace: 'production', value: '2.33', pct: 38, request: '3.00 cores', limit: '4.00 cores' },
-        { name: 'order-service', namespace: 'production', value: '1.28', pct: 21, request: '2.00 cores', limit: '3.00 cores' },
-        { name: 'notification-service', namespace: 'staging', value: '0.86', pct: 14, request: '1.00 cores', limit: '2.00 cores' },
-        { name: 'api-gateway', namespace: 'production', value: '0.55', pct: 9, request: '1.00 cores', limit: '1.50 cores' },
-        { name: 'user-service', namespace: 'qa', value: '0.34', pct: 6, request: '0.50 cores', limit: '1.00 cores' }
-      ])
-    },
-    {
-      title: 'Top Memory Consumers', kind: 'Memory', unit: 'GiB', usageHeader: 'Memory Usage (GiB)', color: '#22c55e',
-      infoText: 'Workloads using the most memory across the cluster.',
-      items: this.withBars([
-        { name: 'payment-service', namespace: 'production', value: '36.8', pct: 31, request: '48.0 GiB', limit: '64.0 GiB' },
-        { name: 'search-service', namespace: 'production', value: '26.1', pct: 22, request: '32.0 GiB', limit: '48.0 GiB' },
-        { name: 'order-service', namespace: 'production', value: '20.3', pct: 17, request: '24.0 GiB', limit: '32.0 GiB' },
-        { name: 'monitoring', namespace: 'monitoring', value: '14.6', pct: 12, request: '16.0 GiB', limit: '24.0 GiB' },
-        { name: 'auth-service', namespace: 'staging', value: '9.8', pct: 8, request: '12.0 GiB', limit: '16.0 GiB' }
-      ])
+  consumers: ConsumerPanel[] = [];
+
+  private updateConsumers(response: unknown): void {
+    const rows = this.rowsFromResponse(response);
+    const cpuValues = rows.map(row => this.readNumber(row, ['cpuMillicores']))
+      .filter(value => value !== null);
+    const memoryValues = rows.map(row => this.readNumber(row, ['memoryBytes']))
+      .filter(value => value !== null);
+    const cpuTotal = cpuValues.reduce((sum, value) => sum + value, 0);
+    const memoryTotal = memoryValues.reduce((sum, value) => sum + value, 0);
+
+    const buildRows = (kind: 'cpu' | 'memory'): Omit<ConsumerRow, 'bar'>[] => {
+      const fieldNames = kind === 'cpu'
+        ? ['cpuMillicores']
+        : ['memoryBytes'];
+      const total = kind === 'cpu' ? cpuTotal : memoryTotal;
+      return rows
+        .map(row => {
+          const rawValue = this.readNumber(row, fieldNames);
+          if (rawValue === null) return null;
+          const value = kind === 'cpu' ? rawValue / 1000 : rawValue / (1024 ** 3);
+          return {
+            name: String(row.name ?? row.workloadName ?? row.workload ?? '-'),
+            namespace: String(row.namespace ?? '-'),
+            value: value.toFixed(2),
+            pct: total ? Math.round((rawValue / total) * 100) : 0,
+            request: '-',
+            limit: '-'
+          };
+        })
+        .filter((row): row is Omit<ConsumerRow, 'bar'> => row !== null)
+        .sort((a, b) => Number(b.value) - Number(a.value))
+        .slice(0, 5);
+    };
+
+    const cpuRows = buildRows('cpu');
+    const memoryRows = buildRows('memory');
+    this.consumers = [
+      {
+        title: 'Top CPU Consumers', kind: 'CPU', unit: 'cores', usageHeader: 'CPU Usage (Cores)',
+        color: '#2563eb', infoText: 'Workloads using the most CPU cores across the cluster.',
+        items: this.withBars(cpuRows)
+      },
+      {
+        title: 'Top Memory Consumers', kind: 'Memory', unit: 'GiB', usageHeader: 'Memory Usage (GiB)',
+        color: '#22c55e', infoText: 'Workloads using the most memory across the cluster.',
+        items: this.withBars(memoryRows)
+      }
+    ];
+  }
+
+  private updateClusterCharts(response: unknown): void {
+    const payload = (response as any)?.serviceResponse ?? response;
+    const points = Array.isArray(payload?.series) ? payload.series : [];
+    const makeChart = (
+      id: string,
+      title: string,
+      infoText: string,
+      kind: TrendChart['kind'],
+      group: TrendChart['group'],
+      color: string,
+      fieldNames: string[],
+      plot: Plot,
+      vbW: number,
+      vbH: number,
+      labelY: number
+    ): TrendChart => {
+      const entries = points.flatMap((point: any) => {
+        const field = fieldNames.find(name => typeof point?.[name] === 'number' && Number.isFinite(point[name]));
+        if (!field) return [];
+        const date = parseK8sTimeBucket(point.time_bucket ?? point.timestamp);
+        return [{
+          value: point[field] as number,
+          time: date ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '-'
+        }];
+      });
+      const values = entries.map((entry: { value: number; time: string }) => entry.value);
+      const timeLabels = entries.map((entry: { value: number; time: string }) => entry.time);
+      const max = Math.max(0, ...values);
+      const yStep = kind === 'rst' ? Math.max(1, Math.ceil(max / 4)) : 25;
+      const yMax = Math.max(kind === 'rst' ? 1 : 100, Math.ceil(max / yStep) * yStep);
+      return buildTrend({
+        id, title, tipTitle: title, infoText, kind, group, color,
+        values, timeLabels, yMax, yStep, suffix: kind === 'rst' ? '' : '%',
+        vbW, vbH, plot, labelY
+      });
+    };
+
+    this.trendCharts = [
+      makeChart(
+        'g-cpu', 'CPU Utilization',
+        'Cluster-wide CPU usage as a percentage of total allocatable CPU.',
+        'cpu', 'trend', '#3b82f6', ['cpu_pct_of_allocatable'],
+        this.bigPlot, 600, 220, 207
+      ),
+      makeChart(
+        'g-mem', 'Memory Utilization',
+        'Cluster-wide memory usage as a percentage of total allocatable memory.',
+        'mem', 'trend', '#22c55e', ['memory_pct_of_allocatable'],
+        this.bigPlot, 600, 220, 207
+      )
+    ];
+    this.restartsChart = makeChart(
+      'g-rst', 'Pod Restarts Trend',
+      'Number of pod or container restarts recorded over time.',
+      'rst', 'rst', '#ef4444',
+      ['pod_restarts', 'restart_count', 'restarts', 'container_restarts'],
+      { l: 36, r: 412, t: 12, b: 168 }, 420, 200, 190
+    );
+  }
+
+  private updateNodes(response: unknown): void {
+    this.podsPerNode = this.rowsFromResponse(response).map(row => ({
+      name: String(row.name ?? row.nodeName ?? '-'),
+      status: String(row.condition ?? row.status ?? '-'),
+      pods: this.readNumber(row, ['podsUsed']),
+      podsCapacity: this.readNumber(row, ['podsTotal', 'podCapacity']),
+      cpu: this.readNumber(row, ['cpuUsage']),
+      memory: this.readNumber(row, ['memoryUsage'])
+    }));
+  }
+
+  private rowsFromResponse(response: unknown): any[] {
+    const payload = (response as any)?.serviceResponse ?? response;
+    if (Array.isArray(payload)) return payload;
+    for (const key of ['rows', 'data', 'nodes', 'workloads', 'events']) {
+      if (Array.isArray(payload?.[key])) return payload[key];
     }
-  ];
+    return [];
+  }
+
+  private readNumber(row: any, fieldNames: string[]): number | null {
+    for (const field of fieldNames) {
+      const value = row?.[field];
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+    }
+    return null;
+  }
+
+  private mapEvent(row: any): ClusterEvent {
+    const rawTime = row.timestamp ?? row.time;
+    const date = parseK8sTimeBucket(rawTime);
+    const involvedObject = row.involvedObject;
+    const object = typeof involvedObject === 'string'
+      ? involvedObject
+      : involvedObject
+        ? `${involvedObject.kind ?? 'Object'}/${involvedObject.name ?? '-'}`
+        : '-';
+    return {
+      time: date ? date.toLocaleString([], { hour12: false }) : String(rawTime ?? '-'),
+      type: row.type === 'Warning' ? 'Warning' : row.type === 'Normal' ? 'Normal' : 'Unknown',
+      reason: String(row.reason ?? '-'),
+      object: String(row.object ?? object),
+      namespace: String(row.namespace ?? '-'),
+      message: String(row.message ?? '-')
+    };
+  }
 
   /* ---------- Row 3: Top namespaces ---------- */
-  nsTabs = ['Pods', 'CPU', 'Memory', 'Restarts'];
-  activeNsTab = 'Pods';
-
-  private nsData: Record<string, NamespaceRow[]> = {
-    Pods: [
-      { name: 'production', value: 120, percent: 28 },
-      { name: 'payments', value: 86, percent: 20 },
-      { name: 'monitoring', value: 64, percent: 15 },
-      { name: 'staging', value: 52, percent: 12 },
-      { name: 'default', value: 38, percent: 9 }
-    ],
-    CPU: [
-      { name: 'production', value: '3.1 vCPU', percent: 43 },
-      { name: 'payments', value: '1.8 vCPU', percent: 25 },
-      { name: 'monitoring', value: '1.1 vCPU', percent: 15 },
-      { name: 'staging', value: '0.7 vCPU', percent: 10 },
-      { name: 'default', value: '0.5 vCPU', percent: 7 }
-    ],
-    Memory: [
-      { name: 'production', value: '11.2 GB', percent: 41 },
-      { name: 'payments', value: '6.9 GB', percent: 25 },
-      { name: 'monitoring', value: '4.4 GB', percent: 16 },
-      { name: 'staging', value: '3.1 GB', percent: 11 },
-      { name: 'default', value: '1.8 GB', percent: 7 }
-    ],
-    Restarts: [
-      { name: 'production', value: 9, percent: 38 },
-      { name: 'payments', value: 7, percent: 29 },
-      { name: 'monitoring', value: 4, percent: 17 },
-      { name: 'staging', value: 3, percent: 12 },
-      { name: 'default', value: 1, percent: 4 }
-    ]
-  };
-
-  private nsMetaData: Record<string, NamespaceMeta> = {
-    Pods: {
-      usageLabel: 'Pods in Namespace', shareLabel: 'Share of Total Pods', totalLabel: 'Total Pods in Cluster',
-      total: '420', note: "Percent shows this namespace's share of total pods in the cluster."
-    },
-    CPU: {
-      usageLabel: 'CPU in Namespace', shareLabel: 'Share of Total CPU', totalLabel: 'Total CPU in Cluster',
-      total: '7.2 vCPU', note: "Percent shows this namespace's share of total CPU usage in the cluster."
-    },
-    Memory: {
-      usageLabel: 'Memory in Namespace', shareLabel: 'Share of Total Memory', totalLabel: 'Total Memory in Cluster',
-      total: '27.4 GB', note: "Percent shows this namespace's share of total memory usage in the cluster."
-    },
-    Restarts: {
-      usageLabel: 'Restarts in Namespace', shareLabel: 'Share of Total Restarts', totalLabel: 'Total Restarts in Cluster',
-      total: '24', note: "Percent shows this namespace's share of total restarts in the cluster."
-    }
-  };
+  nsTabs = ['Workloads'];
+  activeNsTab = 'Workloads';
 
   get nsRows(): NamespaceRow[] {
-    return this.nsData[this.activeNsTab] || [];
+    const total = this.workloadSummary.totalWorkloads;
+    return this.workloadSummary.byNamespace.slice(0, 5).map(namespace => ({
+      name: namespace.name,
+      value: namespace.workloads,
+      percent: total > 0 ? Math.round((namespace.workloads / total) * 100) : null
+    }));
   }
 
   get nsMeta(): NamespaceMeta {
-    return this.nsMetaData[this.activeNsTab] || this.nsMetaData['Pods'];
+    return {
+      usageLabel: 'Workloads',
+      shareLabel: 'Share of workloads',
+      totalLabel: 'Total workloads in cluster',
+      total: this.workloadSummaryAvailable ? String(this.workloadSummary.totalWorkloads) : '-',
+      note: 'Namespace workload counts are from the cluster workload summary.'
+    };
   }
 
   /* ---------- Row 3: Nodes ---------- */
-  podsPerNode: NodeItem[] = [
-    {
-      name: 'aks-node-1', status: 'Ready', pods: 198, podsCapacity: 200, cpu: 38, memory: 62,
-      cpuUsed: '3.80', cpuCap: '10.00', memUsed: '99.2', memCap: '160.0'
-    },
-    {
-      name: 'aks-node-2', status: 'Ready', pods: 222, podsCapacity: 250, cpu: 81, memory: 74,
-      cpuUsed: '8.10', cpuCap: '10.00', memUsed: '118.4', memCap: '160.0'
-    }
-  ];
+  podsPerNode: NodeItem[] = [];
 
-  podPct(node: NodeItem): number {
-    return Math.round((node.pods / node.podsCapacity) * 100);
+  podPct(node: NodeItem): number | null {
+    if (node.pods === null || node.podsCapacity === null || node.podsCapacity <= 0) return null;
+    return Math.min(100, Math.round((node.pods / node.podsCapacity) * 100));
   }
 
   /* ---------- Row 3: Pod restarts trend ---------- */
@@ -486,7 +686,7 @@ export class KubernetesClustersComponent implements OnInit {
     id: 'g-rst', title: 'Pod Restarts Trend', tipTitle: 'Pod Restarts',
     infoText: 'Number of pod / container restarts recorded over time.',
     kind: 'rst', group: 'rst', color: '#ef4444',
-    values: [3, 5, 4, 7, 9, 12, 16, 19, 18, 22, 21, 17, 14, 10, 8, 6, 5],
+    values: [], timeLabels: [],
     yMax: 30, yStep: 10, suffix: '',
     vbW: 420, vbH: 200, plot: { l: 36, r: 412, t: 12, b: 168 }, labelY: 190
   });
@@ -498,6 +698,10 @@ export class KubernetesClustersComponent implements OnInit {
 
   private applyHover(c: TrendChart, pct: number, time: string): void {
     const n = c.values.length;
+    if (!n) {
+      c.hovered = false;
+      return;
+    }
     const f = pct * (n - 1);
     const lo = Math.floor(f);
     const hi = Math.min(n - 1, Math.ceil(f));
@@ -512,32 +716,17 @@ export class KubernetesClustersComponent implements OnInit {
     c.flip = pct > 0.5;
 
     if (c.kind === 'cpu') {
-      c.hoverBig = `${Math.round(val)}%`;
-      c.hoverRows = [
-        { label: 'CPU Usage', value: `${((val / 100) * 10).toFixed(2)} cores` },
-        { label: 'CPU Capacity (Allocatable)', value: '10.00 cores' },
-        { label: 'Scope', value: 'Cluster-wide' }
-      ];
-      c.hoverNote = 'Percentage = Total CPU usage / Total allocatable CPU in cluster.';
+      c.hoverBig = `${val.toFixed(1)}%`;
+      c.hoverRows = [{ label: 'Scope', value: 'Cluster-wide' }];
+      c.hoverNote = 'Percent of cluster allocatable CPU reported by the API.';
     } else if (c.kind === 'mem') {
-      c.hoverBig = `${Math.round(val)}%`;
-      c.hoverRows = [
-        { label: 'Memory Usage', value: `${((val / 100) * 180).toFixed(1)} GiB` },
-        { label: 'Memory Capacity (Allocatable)', value: '180.0 GiB' },
-        { label: 'Scope', value: 'Cluster-wide' }
-      ];
-      c.hoverNote = 'Percentage = Total memory usage / Total allocatable memory in cluster.';
+      c.hoverBig = `${val.toFixed(1)}%`;
+      c.hoverRows = [{ label: 'Scope', value: 'Cluster-wide' }];
+      c.hoverNote = 'Percent of cluster allocatable memory reported by the API.';
     } else {
       const restarts = Math.round(val);
-      const cumulative = 1155 + c.values.slice(0, lo + 1).reduce((s, v) => s + v, 0);
-      const affected = Math.max(1, Math.round(val / 3));
       c.hoverBig = '';
-      c.hoverRows = [
-        { label: 'Restarts in this interval', value: `${restarts}` },
-        { label: 'Cumulative restarts', value: cumulative.toLocaleString('en-US') },
-        { label: 'Affected pods', value: `${affected}` },
-        { label: 'Affected containers', value: `${affected}` }
-      ];
+      c.hoverRows = [{ label: 'Restarts', value: `${restarts}` }];
       c.hoverNote = 'Shows the number of pod/container restarts recorded in this time interval.';
     }
   }
@@ -548,12 +737,14 @@ export class KubernetesClustersComponent implements OnInit {
     const svgX = ((event.clientX - rect.left) / rect.width) * chart.vbW;
     const x = Math.max(chart.plot.l, Math.min(chart.plot.r, svgX));
     const pct = (x - chart.plot.l) / (chart.plot.r - chart.plot.l);
-    const time = `10:${pad2(Math.round(pct * SPAN_MIN))}`;
 
     // CPU & Memory share one crosshair; restarts chart is independent
     this.allCharts
       .filter(c => c.group === chart.group)
-      .forEach(c => this.applyHover(c, pct, time));
+      .forEach(c => {
+        const index = Math.round(pct * (c.timeLabels.length - 1));
+        this.applyHover(c, pct, c.timeLabels[index] ?? '-');
+      });
   }
 
   onChartMouseLeave(chart: TrendChart): void {
@@ -563,46 +754,10 @@ export class KubernetesClustersComponent implements OnInit {
   }
 
   /* ---------- Row 4: Cluster Events ---------- */
-  readonly clusterEventsMap: Record<string, ClusterEvent[]> = {
-    'aks-live': [
-      { time: '2024-09-24 15:06:12', type: 'Normal', reason: 'ScalingReplicaSet', object: 'Deployment/netraa-apm', namespace: 'aks-live', message: 'Scaled up replica set netraa-apm-d5bf5484 to 3' },
-      { time: '2024-09-24 15:05:00', type: 'Normal', reason: 'NodeReady', object: 'Node/aks-node-1', namespace: 'kube-system', message: 'Node aks-node-1 status is now NodeReady' },
-      { time: '2024-09-24 14:58:22', type: 'Normal', reason: 'Scheduled', object: 'Pod/frontend-7d4b9c8b74-2l9xm', namespace: 'astroshop', message: 'Successfully assigned astroshop/frontend-7d4b9c8b74-2l9xm to aks-node-2' },
-      { time: '2024-09-24 14:56:18', type: 'Normal', reason: 'Pulled', object: 'Pod/payment-service-856c4d9f-wql92', namespace: 'production', message: 'Successfully pulled image "registry.netraa.io/payments/api:v2.4.1"' },
-      { time: '2024-09-24 14:52:10', type: 'Normal', reason: 'Created', object: 'Pod/payment-service-856c4d9f-wql92', namespace: 'production', message: 'Created container payment-api' },
-      { time: '2024-09-24 14:48:02', type: 'Warning', reason: 'BackOff', object: 'Pod/flagd-restart-zz7kx', namespace: 'astroshop', message: 'Back-off restarting failed container in pod flagd-restart-zz7kx' },
-      { time: '2024-09-24 14:35:45', type: 'Warning', reason: 'FailedScheduling', object: 'Pod/elasticsearch-master-0', namespace: 'monitoring', message: '0/2 nodes are available: insufficient memory (requested 8GiB)' },
-      { time: '2024-09-24 14:30:11', type: 'Normal', reason: 'Started', object: 'Pod/order-service-6d8b945c-qp42z', namespace: 'production', message: 'Started container order-worker' },
-      { time: '2024-09-24 14:25:30', type: 'Normal', reason: 'Killing', object: 'Pod/auth-service-75b89cc4-9k21p', namespace: 'staging', message: 'Stopping container auth-service due to deployment rollout' },
-      { time: '2024-09-24 14:18:04', type: 'Warning', reason: 'Unhealthy', object: 'Pod/notification-service-58d7-7l4qz', namespace: 'staging', message: 'Readiness probe failed: HTTP probe failed with statuscode: 503' },
-      { time: '2024-09-24 14:10:52', type: 'Normal', reason: 'SuccessfulCreate', object: 'ReplicaSet/cart-648b7d9-x14', namespace: 'astroshop', message: 'Created pod: cart-648b7d9-x14-mn89p' },
-      { time: '2024-09-24 14:02:18', type: 'Normal', reason: 'NodeAllocatableEnforced', object: 'Node/aks-node-2', namespace: 'kube-system', message: 'Updated Node Allocatable limit across cgroups' }
-    ],
-    'eks-live': [
-      { time: '2024-09-24 15:10:04', type: 'Normal', reason: 'ScalingReplicaSet', object: 'Deployment/checkout-api', namespace: 'production', message: 'Scaled up replica set checkout-api-7b89f to 4' },
-      { time: '2024-09-24 15:02:30', type: 'Normal', reason: 'NodeReady', object: 'Node/ip-192-168-10-42.ec2.internal', namespace: 'kube-system', message: 'Node ip-192-168-10-42.ec2.internal is ready' },
-      { time: '2024-09-24 14:55:12', type: 'Normal', reason: 'Pulled', object: 'Pod/auth-service-9d8f7-q4x', namespace: 'staging', message: 'Successfully pulled image "602401143452.dkr.ecr.us-east-1.amazonaws.com/auth:v1.9"' },
-      { time: '2024-09-24 14:46:18', type: 'Warning', reason: 'BackOff', object: 'Pod/metrics-exporter-5k99-wz', namespace: 'monitoring', message: 'Back-off restarting failed container' },
-      { time: '2024-09-24 14:38:00', type: 'Normal', reason: 'Scheduled', object: 'Pod/order-processor-4f21-lm', namespace: 'production', message: 'Successfully assigned production/order-processor to ip-192-168-10-42' },
-      { time: '2024-09-24 14:29:45', type: 'Normal', reason: 'Started', object: 'Pod/order-processor-4f21-lm', namespace: 'production', message: 'Started container order-processor' },
-      { time: '2024-09-24 14:15:20', type: 'Normal', reason: 'NodeAllocatableEnforced', object: 'Node/ip-192-168-10-88.ec2.internal', namespace: 'kube-system', message: 'Updated Node Allocatable limit' }
-    ],
-    'gke-live': [
-      { time: '2024-09-24 15:08:44', type: 'Normal', reason: 'ScalingReplicaSet', object: 'Deployment/catalog-service', namespace: 'production', message: 'Scaled up replica set catalog-service-58dc to 2' },
-      { time: '2024-09-24 14:59:10', type: 'Normal', reason: 'NodeReady', object: 'Node/gke-cluster-default-pool-a1', namespace: 'kube-system', message: 'Node gke-cluster-default-pool-a1 is ready' },
-      { time: '2024-09-24 14:48:32', type: 'Warning', reason: 'Unhealthy', object: 'Pod/search-indexer-8c9f-pj', namespace: 'production', message: 'Liveness probe failed: connection refused' },
-      { time: '2024-09-24 14:36:15', type: 'Normal', reason: 'Scheduled', object: 'Pod/frontend-web-77bc-k2', namespace: 'default', message: 'Successfully assigned default/frontend-web to gke-cluster-default-pool-b2' },
-      { time: '2024-09-24 14:22:50', type: 'Normal', reason: 'Pulled', object: 'Pod/frontend-web-77bc-k2', namespace: 'default', message: 'Successfully pulled image "gcr.io/netraa-prod/web:v3.1"' }
-    ],
-    'demo-kspm': [
-      { time: '2024-09-24 14:50:11', type: 'Normal', reason: 'Scheduled', object: 'Pod/demo-agent-88df-pq', namespace: 'default', message: 'Successfully assigned demo-agent to k8s-worker-1' },
-      { time: '2024-09-24 14:45:00', type: 'Normal', reason: 'NodeReady', object: 'Node/k8s-worker-1', namespace: 'kube-system', message: 'Node k8s-worker-1 is ready' },
-      { time: '2024-09-24 14:30:22', type: 'Normal', reason: 'Started', object: 'Pod/demo-agent-88df-pq', namespace: 'default', message: 'Started container demo-agent' }
-    ]
-  };
+  clusterEvents: ClusterEvent[] = [];
 
   get events(): ClusterEvent[] {
-    return this.clusterEventsMap[this.selectedCluster] || [];
+    return this.clusterEvents;
   }
 
   evSearch = '';

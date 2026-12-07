@@ -23,17 +23,17 @@
                                 </div>
                                 <div class="tile-info">
                                     <span class="tile-title">Workloads</span>
-                                    <span class="tile-value">178</span>
+                                    <span class="tile-value">{{ summary?.totalWorkloads ?? '-' }}</span>
                                     <span class="tile-sub">Total Workloads</span>
                                 </div>
                             </div>
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
-                                    <span class="dot-item"><span class="dot green"></span>152 Healthy</span>
-                                    <span class="dot-item"><span class="dot red"></span>18 Issues</span>
+                                    <span class="dot-item"><span class="dot green"></span>{{ summary?.healthyWorkloads ?? '-' }} Healthy</span>
+                                    <span class="dot-item"><span class="dot red"></span>{{ summary?.workloadsWithIssues ?? '-' }} Issues</span>
                                 </div>
                                 <div class="tile-bar-track">
-                                    <div class="tile-bar-fill blue" style="width: 100%"></div>
+                                    <div class="tile-bar-fill blue" [style.width.%]="summary?.healthyPct ?? 0"></div>
                                 </div>
                             </div>
                         </div>
@@ -41,11 +41,11 @@
                             <div class="tile-donut">
                                 <svg viewBox="0 0 36 36">
                                     <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" stroke-dasharray="100 100"></circle>
+                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="summary?.healthyPct != null ? (summary?.healthyPct ?? 0) + ' 100' : '0 100'"></circle>
                                 </svg>
-                                <span class="donut-text">100%</span>
+                                <span class="donut-text">{{ summary?.healthyPct != null ? ((summary?.healthyPct ?? 0) | number: '1.0-0') + '%' : '-' }}</span>
                             </div>
-                            <span class="donut-sub">Active</span>
+                            <span class="donut-sub">Healthy</span>
                         </div>
                     </div>
 
@@ -61,17 +61,17 @@
                                 </div>
                                 <div class="tile-info">
                                     <span class="tile-title">Healthy</span>
-                                    <span class="tile-value">152</span>
+                                    <span class="tile-value">{{ summary?.healthyWorkloads ?? '-' }}</span>
                                     <span class="tile-sub">Healthy Workloads</span>
                                 </div>
                             </div>
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
-                                    <span class="dot-item"><span class="dot green"></span>152 Passing</span>
-                                    <span class="dot-item"><span class="dot gray"></span>26 Other</span>
+                                    <span class="dot-item"><span class="dot green"></span>{{ summary?.healthyWorkloads ?? '-' }} Healthy</span>
+                                    <span class="dot-item"><span class="dot gray"></span>{{ countDifference(summary?.totalWorkloads, summary?.healthyWorkloads) }} Other</span>
                                 </div>
                                 <div class="tile-bar-track">
-                                    <div class="tile-bar-fill green" style="width: 85%"></div>
+                                    <div class="tile-bar-fill green" [style.width.%]="summary?.healthyPct ?? 0"></div>
                                 </div>
                             </div>
                         </div>
@@ -79,9 +79,9 @@
                             <div class="tile-donut">
                                 <svg viewBox="0 0 36 36">
                                     <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" stroke-dasharray="85.4 100"></circle>
+                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="summary?.healthyPct != null ? (summary?.healthyPct ?? 0) + ' 100' : '0 100'"></circle>
                                 </svg>
-                                <span class="donut-text">85%</span>
+                                <span class="donut-text">{{ summary?.healthyPct != null ? ((summary?.healthyPct ?? 0) | number: '1.0-0') + '%' : '-' }}</span>
                             </div>
                             <span class="donut-sub">Healthy</span>
                         </div>
@@ -100,17 +100,17 @@
                                 </div>
                                 <div class="tile-info">
                                     <span class="tile-title">Issues</span>
-                                    <span class="tile-value" style="color: #ef4444">18</span>
+                                    <span class="tile-value" style="color: #ef4444">{{ summary?.workloadsWithIssues ?? '-' }}</span>
                                     <span class="tile-sub">With Issues</span>
                                 </div>
                             </div>
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
-                                    <span class="dot-item"><span class="dot orange"></span>12 Pending</span>
-                                    <span class="dot-item"><span class="dot red"></span>6 Failed</span>
+                                    <span class="dot-item"><span class="dot orange"></span>{{ summary?.workloadsWithIssues ?? '-' }} With Issues</span>
+                                    <span class="dot-item"><span class="dot red"></span>{{ summary?.issuesPct != null ? ((summary?.issuesPct ?? 0) | number: '1.0-0') + '%' : '-' }} of Workloads</span>
                                 </div>
                                 <div class="tile-bar-track">
-                                    <div class="tile-bar-fill orange" style="width: 10%"></div>
+                                    <div class="tile-bar-fill orange" [style.width.%]="summary?.issuesPct ?? 0"></div>
                                 </div>
                             </div>
                         </div>
@@ -118,9 +118,9 @@
                             <div class="tile-donut">
                                 <svg viewBox="0 0 36 36">
                                     <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                    <circle class="donut-fill orange" cx="18" cy="18" r="15.9155" stroke-dasharray="10.1 100"></circle>
+                                    <circle class="donut-fill orange" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="summary?.issuesPct != null ? (summary?.issuesPct ?? 0) + ' 100' : '0 100'"></circle>
                                 </svg>
-                                <span class="donut-text">10%</span>
+                                <span class="donut-text">{{ summary?.issuesPct != null ? ((summary?.issuesPct ?? 0) | number: '1.0-0') + '%' : '-' }}</span>
                             </div>
                             <span class="donut-sub">Warning</span>
                         </div>
@@ -140,17 +140,17 @@
                                 </div>
                                 <div class="tile-info">
                                     <span class="tile-title">Updating</span>
-                                    <span class="tile-value">8</span>
+                                    <span class="tile-value">{{ summary?.updatingWorkloads ?? '-' }}</span>
                                     <span class="tile-sub">In Progress</span>
                                 </div>
                             </div>
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
-                                    <span class="dot-item"><span class="dot purple"></span>8 Updating</span>
-                                    <span class="dot-item"><span class="dot gray"></span>0 Paused</span>
+                                    <span class="dot-item"><span class="dot purple"></span>{{ summary?.updatingWorkloads ?? '-' }} Updating</span>
+                                    <span class="dot-item"><span class="dot gray"></span>{{ countDifference(summary?.totalWorkloads, summary?.updatingWorkloads) }} Not Updating</span>
                                 </div>
                                 <div class="tile-bar-track">
-                                    <div class="tile-bar-fill purple" style="width: 5%"></div>
+                                    <div class="tile-bar-fill purple" [style.width.%]="summary?.updatingPct ?? 0"></div>
                                 </div>
                             </div>
                         </div>
@@ -158,9 +158,9 @@
                             <div class="tile-donut">
                                 <svg viewBox="0 0 36 36">
                                     <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                    <circle class="donut-fill purple" cx="18" cy="18" r="15.9155" stroke-dasharray="4.5 100"></circle>
+                                    <circle class="donut-fill purple" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="percentDash(summary?.updatingPct)"></circle>
                                 </svg>
-                                <span class="donut-text">5%</span>
+                                <span class="donut-text">{{ formatPercent(summary?.updatingPct) }}</span>
                             </div>
                             <span class="donut-sub">Updating</span>
                         </div>
@@ -179,17 +179,17 @@
                                 </div>
                                 <div class="tile-info">
                                     <span class="tile-title">Total Pods</span>
-                                    <span class="tile-value">1448</span>
+                                    <span class="tile-value">{{ summary?.totalPods ?? '-' }}</span>
                                     <span class="tile-sub">Across Workloads</span>
                                 </div>
                             </div>
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
-                                    <span class="dot-item"><span class="dot green"></span>1381 Running</span>
-                                    <span class="dot-item"><span class="dot red"></span>8 Failed</span>
+                                    <span class="dot-item"><span class="dot green"></span>{{ summary?.podsRunning ?? '-' }} Running</span>
+                                    <span class="dot-item"><span class="dot red"></span>{{ summary?.podsFailed ?? '-' }} Failed</span>
                                 </div>
                                 <div class="tile-bar-track">
-                                    <div class="tile-bar-fill green" style="width: 95%"></div>
+                                    <div class="tile-bar-fill green" [style.width.%]="countPercent(summary?.podsRunning, summary?.totalPods) ?? 0"></div>
                                 </div>
                             </div>
                         </div>
@@ -197,9 +197,9 @@
                             <div class="tile-donut">
                                 <svg viewBox="0 0 36 36">
                                     <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" stroke-dasharray="95.4 100"></circle>
+                                    <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="countPercent(summary?.podsRunning, summary?.totalPods) != null ? countPercent(summary?.podsRunning, summary?.totalPods) + ' 100' : '0 100'"></circle>
                                 </svg>
-                                <span class="donut-text">95%</span>
+                                <span class="donut-text">{{ countPercent(summary?.podsRunning, summary?.totalPods) !== null ? (countPercent(summary?.podsRunning, summary?.totalPods) | number: '1.0-0') + '%' : '-' }}</span>
                             </div>
                             <span class="donut-sub">Running</span>
                         </div>
@@ -261,8 +261,7 @@
                                     <span class="kw-dot" [style.background]="t.color"></span>
                                     <span class="kw-legend-name">{{ t.label }}</span>
                                     <span class="kw-legend-count">{{ t.count }}</span>
-                                    <span class="kw-legend-pct">{{ t.count / totalWorkloads * 100 | number: '1.0-0'
-                                        }}%</span>
+                                    <span class="kw-legend-pct">{{ countPercent(t.count, totalWorkloads) !== null ? (countPercent(t.count, totalWorkloads) | number: '1.0-0') + '%' : '-' }}</span>
                                 </li>
                             </ul>
                         </div>
@@ -285,11 +284,10 @@
                                 <span class="kw-status-label">{{ s.label }}</span>
                                 <span class="kw-status-count">{{ s.count }}</span>
                                 <div class="kw-track">
-                                    <span [style.width.%]="s.count / totalWorkloads * 100"
+                                    <span [style.width.%]="countPercent(s.count, totalWorkloads) ?? 0"
                                         [style.background]="s.color"></span>
                                 </div>
-                                <span class="kw-status-pct">{{ s.count / totalWorkloads * 100 | number: '1.1-1'
-                                    }}%</span>
+                                <span class="kw-status-pct">{{ countPercent(s.count, totalWorkloads) !== null ? (countPercent(s.count, totalWorkloads) | number: '1.1-1') + '%' : '-' }}</span>
                             </li>
                         </ul>
                     </article>
@@ -321,7 +319,7 @@
                                         }}</button>
                                 </span>
                                 <span>{{ n.workloads }}</span>
-                                <span>{{ n.workloads / totalWorkloads * 100 | number: '1.0-0' }}%</span>
+                                <span>{{ countPercent(n.workloads, totalWorkloads) !== null ? (countPercent(n.workloads, totalWorkloads) | number: '1.0-0') + '%' : '-' }}</span>
                             </div>
                         </div>
                     </article>
