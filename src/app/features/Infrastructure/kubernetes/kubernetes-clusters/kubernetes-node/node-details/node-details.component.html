@@ -8,7 +8,7 @@
                     <path [attr.d]="icons['helm']" />
                 </svg></span>
             <a (click)="goToKubernetes()" style="cursor: pointer;">Kubernetes</a><span class="chev">›</span>
-            <a (click)="goToCluster()" style="cursor: pointer;">{{ node.cluster || 'aks-live' }}</a><span
+            <a (click)="goToCluster()" style="cursor: pointer;">{{ node.cluster || '-' }}</a><span
                 class="chev">›</span>
             <a class="blue" (click)="goBackToNodes()" style="cursor: pointer;">Nodes</a><span class="chev">›</span>
             <b class="node-name">{{ node.name }}</b>
@@ -39,6 +39,9 @@
         </div>
     </header>
 
+    <p *ngIf="unavailableSections.length" role="status" class="data-unavailable">
+        Data unavailable for: {{ unavailableSections.join(', ') }}.
+    </p>
 
     <!-- KPI cards (strictly in one line) -->
     <section class="kpis">
@@ -117,6 +120,7 @@
         </div>
 
         <div class="resource-grid-wrap">
+            <p *ngIf="charts.length === 0" class="data-unavailable">Resource chart data is unavailable.</p>
 
             <!-- Line charts row 1: CPU & Memory usage -->
             <div class="resource-row-two">
@@ -206,6 +210,9 @@
                                 <td>{{ c.status }}</td>
                                 <td>{{ c.since }}</td>
                             </tr>
+                            <tr *ngIf="filteredConditions.length === 0">
+                                <td colspan="3" class="empty-state">No condition data available.</td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -286,14 +293,12 @@
                     <label>Namespace</label>
                     <select [(ngModel)]="nsFilter">
                         <option>All</option>
-                        <option>astroshop</option>
-                        <option>kube-system</option>
-                        <option>smartfreight</option>
+                        <option *ngFor="let namespace of namespaceOptions" [value]="namespace">{{ namespace }}</option>
                     </select>
                     <a class="reset" (click)="resetFilters()">⟳ Reset Filters</a>
                 </div>
             </div>
-            <p class="hint">Contains {{ node.podCount }} Pods running on this node.</p>
+            <p class="hint">Contains {{ node.podCount ?? '-' }} Pods running on this node.</p>
 
             <div class="tbl-wrap">
                 <table class="tbl">
@@ -311,7 +316,7 @@
                     </thead>
                     <tbody>
                         <tr *ngFor="let p of pagedPods">
-                            <td><a class="blue font-medium" (click)="onPodClick(p.name)" style="cursor: pointer;"
+                            <td><a class="blue font-medium" (click)="onPodClick(p)" style="cursor: pointer;"
                                     [title]="'Pod: ' + p.name + ' | Status: ' + p.status">{{ p.name }}</a></td>
                             <td><a class="blue font-medium" (click)="onNamespaceClick(p.ns)" style="cursor: pointer;"
                                     [title]="'Namespace: ' + p.ns">{{ p.ns }}</a></td>
@@ -321,6 +326,9 @@
                             <td [title]="'CPU usage: ' + p.cpu">{{ p.cpu }}</td>
                             <td [title]="'Memory usage: ' + p.mem">{{ p.mem }}</td>
                             <td [title]="'Age: ' + p.age">{{ p.age }}</td>
+                        </tr>
+                        <tr *ngIf="filteredPods.length === 0">
+                            <td colspan="8" class="empty-state">No pod data available for this node.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -407,6 +415,9 @@
                             <td [class.warn]="e.type === 'Warning'">{{ e.type }}</td>
                             <td>{{ e.reason }}</td>
                             <td class="msg" [title]="e.msg">{{ e.msg }}</td>
+                        </tr>
+                        <tr *ngIf="filteredEvents.length === 0">
+                            <td colspan="4" class="empty-state">No event data available for this node.</td>
                         </tr>
                     </tbody>
                 </table>

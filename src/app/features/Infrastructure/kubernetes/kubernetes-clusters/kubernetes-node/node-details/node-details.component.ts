@@ -2,6 +2,8 @@ import { Component, OnInit, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { forkJoin } from 'rxjs';
+import { dash, K8sApiService, K8S_TIME_RANGES } from '../../../../../../services/k8s-api.service';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -29,6 +31,8 @@ interface Chart {
   hoverCursorX?: number;
   hoverTime?: string;
   tooltipLeft?: number;
+  timeLabels?: string[];
+  tooltipTimeLabels?: string[];
 }
 
 @Component({
@@ -40,8 +44,7 @@ interface Chart {
 })
 export class NodeDetailsComponent implements OnInit {
   node = {
-    name: 'aks-default-24770023-vmss00001w', status: 'Healthy', cluster: 'aks-live', ip: '10.224.0.7',
-    kubelet: 'v1.36.3', created: '32d 4h ago', podCount: 31
+    name: '', status: '-', cluster: '', ip: '-', kubelet: '-', created: '-', podCount: null as number | null
   };
 
   tabs = ['Overview', 'Pods', 'Node events', 'Logs', 'YAML'];
@@ -65,55 +68,14 @@ export class NodeDetailsComponent implements OnInit {
     more: 'M5 12h.01 M12 12h.01 M19 12h.01'
   };
 
-  kpis: any[] = [
-    { icon: 'cpu', label: 'CPU (Allocatable)', value: '12 Cores', sub: 'Usage 28.3%', tone: 'tone-blue', pct: 28.3 },
-    { icon: 'memory', label: 'Memory (Allocatable)', value: '22.4 GiB', sub: 'Usage 47.9%', tone: 'tone-purple', pct: 47.9 },
-    { icon: 'pods', label: 'Pods', value: '78 / 110', sub: 'Current / Allocatable', tone: 'tone-blue', pct: 70.9 },
-    { icon: 'network', label: 'Network I/O', value: '125 Mbps', sub: '↓ 68 Mbps  ↑ 57 Mbps', tone: 'tone-orange', pct: 62 },
-    { icon: 'disk', label: 'Disk Usage (Root)', value: '32.1%', sub: '21.4 GiB / 66.8 GiB', tone: 'tone-blue', pct: 32.1 },
-    { icon: 'check', label: 'Node Conditions', value: '14 / 14', sub: 'All healthy', tone: 'tone-green' }
-  ];
+  kpis: any[] = [];
 
   charts: Chart[] = [];
   donuts: any[] = [];
-
-  conditions = [
-    { name: 'Ready', status: 'True', since: '32d 4h' },
-    { name: 'MemoryPressure', status: 'False', since: '32d 4h' },
-    { name: 'DiskPressure', status: 'False', since: '32d 4h' },
-    { name: 'PIDPressure', status: 'False', since: '32d 4h' },
-    { name: 'NetworkUnavailable', status: 'False', since: '32d 4h' }
-  ];
-
-  pods = [
-    { name: 'flagd-6c6c6c5bdf-qxnlr', ns: 'astroshop', status: 'Running', ready: '2/2', restarts: 0, cpu: '28.2 mCores', mem: '71 MiB', age: '29 min 26 s' },
-    { name: 'flagd-restart-zz7kx', ns: 'astroshop', status: 'Pending', ready: '0/1', restarts: 0, cpu: '0 mCores', mem: '0 MiB', age: '29 min 29 s' },
-    { name: 'flagd-6c6c6c5bdf-p46m4', ns: 'astroshop', status: 'Failed', ready: '0/2', restarts: 0, cpu: '0 mCores', mem: '0 MiB', age: '1 h 2 min' },
-    { name: 'azure-wi-webhook-controller-6f7f6', ns: 'kube-system', status: 'Running', ready: '1/1', restarts: 0, cpu: '12.5 mCores', mem: '96 MiB', age: '6 h 46 min' },
-    { name: 'load-generator-fc8f6b4d-pqj6c', ns: 'smartfreight', status: 'Running', ready: '1/1', restarts: 0, cpu: '15.3 mCores', mem: '64 MiB', age: '6 d' },
-    { name: 'coredns-78fcd69978-8vqw2', ns: 'kube-system', status: 'Running', ready: '1/1', restarts: 0, cpu: '8.4 mCores', mem: '32 MiB', age: '32 d' },
-    { name: 'coredns-78fcd69978-hpmc5', ns: 'kube-system', status: 'Running', ready: '1/1', restarts: 0, cpu: '9.1 mCores', mem: '34 MiB', age: '32 d' },
-    { name: 'konnectivity-agent-6b8764f6-k7q', ns: 'kube-system', status: 'Running', ready: '1/1', restarts: 0, cpu: '14.2 mCores', mem: '48 MiB', age: '32 d' },
-    { name: 'ama-metrics-node-2pql8', ns: 'kube-system', status: 'Running', ready: '2/2', restarts: 0, cpu: '24.1 mCores', mem: '112 MiB', age: '32 d' },
-    { name: 'azure-cni-networkmonitor-5xwqz', ns: 'kube-system', status: 'Running', ready: '1/1', restarts: 0, cpu: '5.6 mCores', mem: '28 MiB', age: '32 d' },
-    { name: 'frontend-7d4b9c8b74-2l9xm', ns: 'astroshop', status: 'Running', ready: '1/1', restarts: 0, cpu: '34.8 mCores', mem: '142 MiB', age: '14 d' },
-    { name: 'redis-cart-5f569b95dc-x9wql', ns: 'astroshop', status: 'Running', ready: '1/1', restarts: 0, cpu: '18.7 mCores', mem: '88 MiB', age: '22 d' }
-  ];
-
-  events = [
-    { time: '2024-09-24 15:05', type: 'Normal', reason: 'NodeReady', msg: 'Node aks-default-24770023-vmss00001w is ready' },
-    { time: '2024-09-24 14:58', type: 'Normal', reason: 'Starting', msg: 'Starting kubelet.' },
-    { time: '2024-09-24 14:27', type: 'Warning', reason: 'ImageGCFailed', msg: 'Failed to garbage collect images: context...' },
-    { time: '2024-09-24 13:55', type: 'Normal', reason: 'NodeHasSufficientMemory', msg: 'Node has sufficient memory available' },
-    { time: '2024-09-24 13:41', type: 'Normal', reason: 'NodeHasNoDiskPressure', msg: 'Node has no disk pressure' },
-    { time: '2024-09-24 13:10', type: 'Normal', reason: 'NodeAllocatableEnforced', msg: 'Updated Node Allocatable limit' },
-    { time: '2024-09-24 12:45', type: 'Normal', reason: 'NodeHasSufficientPID', msg: 'Node has sufficient PID available' },
-    { time: '2024-09-24 11:30', type: 'Normal', reason: 'RegisteredNode', msg: 'Node aks-default-24770023-vmss00001w registered successfully' },
-    { time: '2024-09-24 10:15', type: 'Warning', reason: 'FreeDiskSpaceFailed', msg: 'Failed to find disk space to free' },
-    { time: '2024-09-24 09:00', type: 'Normal', reason: 'Starting', msg: 'Starting kube-proxy.' },
-    { time: '2024-09-24 08:30', type: 'Normal', reason: 'NodeReady', msg: 'Node joined cluster successfully' },
-    { time: '2024-09-24 07:15', type: 'Normal', reason: 'KubeletStarted', msg: 'Kubelet daemon active' }
-  ];
+  conditions: any[] = [];
+  pods: any[] = [];
+  events: any[] = [];
+  unavailableSections: string[] = [];
 
   search = '';
   statusFilter = 'All';
@@ -133,6 +95,10 @@ export class NodeDetailsComponent implements OnInit {
       (!q || p.name.toLowerCase().includes(q)) &&
       (this.statusFilter === 'All' || p.status === this.statusFilter) &&
       (this.nsFilter === 'All' || p.ns === this.nsFilter));
+  }
+
+  get namespaceOptions(): string[] {
+    return [...new Set(this.pods.map(p => p.ns).filter((namespace: string) => namespace && namespace !== '-'))];
   }
 
   get podTotalPages(): number {
@@ -343,7 +309,12 @@ export class NodeDetailsComponent implements OnInit {
 
   openExportMenu: string | null = null;
 
-  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private exportService: ExportService,
+    private api: K8sApiService
+  ) { }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
@@ -420,104 +391,146 @@ export class NodeDetailsComponent implements OnInit {
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe(params => {
-      const name = params.get('name') || params.get('node');
-      if (name) {
-        this.node.name = name;
-        if (this.events && this.events.length > 0) {
-          this.events[0].msg = `Node ${name} is ready`;
-        }
-      }
-      const status = params.get('status');
-      if (status) {
-        this.node.status = status;
-      }
-      const kubelet = params.get('version');
-      if (kubelet) {
-        this.node.kubelet = kubelet;
-      }
-      const podsUsed = params.get('podsUsed');
-      const podsTotal = params.get('podsTotal');
-      if (podsUsed) {
-        this.node.podCount = Number(podsUsed) || this.node.podCount;
-        if (podsTotal && this.kpis && this.kpis[2]) {
-          this.kpis[2].value = `${podsUsed} / ${podsTotal}`;
-          const used = Number(podsUsed);
-          const tot = Number(podsTotal);
-          if (tot > 0) {
-            this.kpis[2].pct = Math.round((used / tot) * 1000) / 10;
-          }
-        }
-      }
+      this.node.name = params.get('name') || params.get('node') || '';
+      this.node.cluster = params.get('cluster') || '';
+      if (this.node.name) this.loadNode();
     });
+  }
 
-    const blue = '#38a5e8', purple = '#a855f7', green = '#12b76a', orange = '#f97316', teal = '#22b8cf';
-    const n = 90;
-    const wave = (base: number, amp: number, seed: number) =>
-      Array.from({ length: n }, (_, i) => base + amp * (Math.sin(i * 0.35 + seed) * 0.6 + Math.sin(i * 0.93 + seed * 2) * 0.4));
-    const flat = (v: number) => [v, v];
+  private loadNode(): void {
+    const range = K8S_TIME_RANGES[1];
+    this.unavailableSections = [];
+    forkJoin({
+      details: this.api.detailsNode(this.node.name, range),
+      chart: this.api.chartNode(this.node.name, range),
+      pods: this.api.tablePods(this.node.name, range),
+      conditions: this.api.tableNodeConditions(this.node.name, range),
+      events: this.api.tableNodeEvents(this.node.name, range)
+    }).subscribe(data => {
+      if (!data.details) this.unavailableSections.push('Node summary');
+      if (!data.chart) this.unavailableSections.push('Resource charts');
+      if (!data.pods) this.unavailableSections.push('Pods');
+      if (!data.conditions) this.unavailableSections.push('Conditions');
+      if (!data.events) this.unavailableSections.push('Events');
 
-    this.charts = [
-      {
-        title: 'CPU Usage (% of allocatable)', icon: 'cpu', iconColor: '#1d8fe1', max: 360, unit: ' %', ticks: [0, 120, 240, 360], series: [
-          { name: 'CPU usage (% of allocatable)', color: blue, area: true, data: wave(112, 6, 1) },
-          { name: 'CPU requests (% of allocatable)', color: purple, dash: true, data: flat(200) },
-          { name: 'CPU limits (% of allocatable)', color: '#3b82f6', dash: true, data: flat(335) }]
-      },
-      {
-        title: 'Memory Usage (% of allocatable)', icon: 'memory', iconColor: green, max: 180, unit: ' %', ticks: [0, 60, 120, 180], series: [
-          { name: 'Memory usage (% of allocatable)', color: green, area: true, data: wave(94, 4, 3) },
-          { name: 'Memory requests (% of allocatable)', color: purple, dash: true, data: flat(118) },
-          { name: 'Memory limits (% of allocatable)', color: '#3b82f6', dash: true, data: flat(168) }]
-      },
-      {
-        title: 'Pods', icon: 'pods', iconColor: '#7c3aed', max: 120, unit: '', ticks: [0, 40, 80, 120], series: [
-          { name: 'Running pods', color: blue, area: true, data: wave(83, 2.5, 5) },
-          { name: 'Allocatable pods', color: purple, dash: true, data: flat(110) }]
-      },
-      {
-        title: 'Network I/O', icon: 'network', iconColor: '#1d8fe1', max: 200, unit: ' Mbps', ticks: [0, 100, 200], series: [
-          { name: 'Incoming (Mbps)', color: orange, data: wave(98, 10, 2) },
-          { name: 'Outgoing (Mbps)', color: teal, data: wave(135, 10, 4) }]
-      },
-      {
-        title: 'Filesystem Usage', icon: 'disk', iconColor: '#1d8fe1', max: 100, unit: ' %', ticks: [0, 50, 100], series: [
-          { name: '/ (Root)', color: '#3b82f6', data: wave(33, 1.2, 1) },
-          { name: '/var', color: green, data: wave(40, 1.2, 2) },
-          { name: '/var/log', color: purple, data: wave(52, 1.5, 3) },
-          { name: '/kubelet', color: orange, data: wave(8, 0.5, 4) }]
-      }
+      const details: any = data.details || {};
+      const cpu = details.cpu || {};
+      const memory = details.memory || {};
+      const filesystem = details.filesystem || {};
+      const podStats = details.pods || {};
+      this.node = {
+        ...this.node,
+        status: dash(details.status),
+        kubelet: dash(details.version),
+        podCount: typeof podStats.running === 'number' ? podStats.running : null
+      };
+      this.kpis = [
+        { icon: 'cpu', label: 'CPU (Allocatable)', value: this.format(cpu.allocatableCores, ' Cores'), sub: `Usage ${this.format(cpu.usagePctOfAllocatable, '%')}`, tone: 'tone-blue' },
+        { icon: 'memory', label: 'Memory (Allocatable)', value: this.bytes(memory.allocatableBytes), sub: `Usage ${this.format(memory.usagePctOfAllocatable, '%')}`, tone: 'tone-purple' },
+        { icon: 'pods', label: 'Pods', value: `${dash(podStats.running)} / ${dash(podStats.allocatable)}`, sub: 'Running / Allocatable', tone: 'tone-blue' },
+        { icon: 'network', label: 'Restarts', value: dash(details.restarts?.total), sub: 'Collected container restarts', tone: 'tone-orange' },
+        { icon: 'disk', label: 'Disk Usage (Root)', value: this.format(filesystem.usedPct, '%'), sub: `${this.bytes(filesystem.usedBytes)} / ${this.bytes(filesystem.capacityBytes)}`, tone: 'tone-blue' },
+        { icon: 'check', label: 'Node Conditions', value: this.formatCount(data.conditions), sub: 'Reported conditions', tone: 'tone-green' }
+      ];
+      this.conditions = (data.conditions || []).map((row: any) => ({
+        name: dash(row.name ?? row.type),
+        status: dash(row.status),
+        since: dash(row.lastTransitionTime ?? row.since)
+      }));
+      this.pods = (data.pods || []).map((row: any) => ({
+        name: dash(row.name), ns: dash(row.namespace), status: dash(row.status),
+        ready: dash(row.ready), restarts: dash(row.restarts),
+        cpu: row.cpuMillicores == null ? '-' : `${row.cpuMillicores} mCores`,
+        mem: this.bytes(row.memoryBytes), age: dash(row.age)
+      }));
+      this.events = (data.events || []).map((row: any) => ({
+        time: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), msg: dash(row.message)
+      }));
+      this.charts = this.buildCharts(data.chart);
+      this.donuts = this.buildDonuts(cpu, memory, filesystem);
+    });
+  }
+
+  private format(value: unknown, suffix = ''): string {
+    return typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
+  }
+
+  private bytes(value: unknown): string {
+    if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
+    const gib = value / (1024 ** 3);
+    return `${Number(gib.toFixed(2))} GiB`;
+  }
+
+  private formatCount(value: unknown): string {
+    return Array.isArray(value) ? String(value.length) : '-';
+  }
+
+  private buildCharts(response: any): Chart[] {
+    const points = Array.isArray(response?.series) ? response.series : [];
+    const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1): Chart | null => {
+      const rows = points.filter((point: any) => typeof point[field] === 'number');
+      if (!rows.length) return null;
+      const values = rows.map((point: any) => point[field] / scale);
+      const max = unit === ' %' ? 100 : Math.max(1, Math.ceil(Math.max(...values) / 4) * 4);
+      const ticks = [0, max / 3, 2 * max / 3, max];
+      const chart: Chart = {
+        title, icon, iconColor: color, max, unit, ticks,
+        series: [{ name: title, color, area: true, data: values }],
+        timeLabels: rows.map((point: any) => new Date(point.time_bucket).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })),
+        tooltipTimeLabels: rows.map((point: any) => new Date(point.time_bucket).toLocaleString())
+      };
+      this.buildChart(chart);
+      return chart;
+    };
+    const charts = [
+      make('CPU Usage (% of allocatable)', 'cpu', '#1d8fe1', 'cpu_pct_of_allocatable', ' %'),
+      make('Memory Usage (% of allocatable)', 'memory', '#12b76a', 'memory_pct_of_allocatable', ' %'),
+      make('Pods', 'pods', '#7c3aed', 'pods', '', 1),
+      make('Network receive (MiB/s)', 'network', '#f97316', 'network_rx_bytes_per_sec', '', 1024 ** 2),
+      make('Filesystem Usage (% used)', 'disk', '#3b82f6', 'filesystem_used_pct', ' %')
     ];
-    this.charts.forEach(c => this.buildChart(c));
+    const networkTx = make('Network transmit (MiB/s)', 'network', '#22b8cf', 'network_tx_bytes_per_sec', '', 1024 ** 2);
+    if (networkTx) charts.splice(4, 0, networkTx);
+    return charts.filter((chart): chart is Chart => chart !== null);
+  }
 
-    const C = 2 * Math.PI * 44;
-    const dash = (p: number) => `${(p / 100) * C} ${C}`;
-    this.donuts = [
-      {
-        title: 'CPU Breakdown', icon: 'cpu', iconColor: '#1d8fe1', color: '#2f80ed', dash: dash(28.3), center: '12', unit: 'Cores', rows: [
-          { label: 'Used', value: '3.40 (28.3%)', color: '#2f80ed' }, { label: 'Requested', value: '10.53 (87.7%)', color: '#8b3ff0' },
-          { label: 'Available', value: '8.60 (71.7%)', color: '#c9ced6' }, { label: 'Allocatable', value: '12.00 (100%)', color: '#8f98a6' }]
-      },
-      {
-        title: 'Memory Breakdown', icon: 'memory', iconColor: '#1d8fe1', color: '#12b76a', dash: dash(47.9), center: '22.4', unit: 'GiB', rows: [
-          { label: 'Used', value: '10.74 (47.9%)', color: '#12b76a' }, { label: 'Requested', value: '16.05 (71.6%)', color: '#8b3ff0' },
-          { label: 'Available', value: '11.66 (52.1%)', color: '#c9ced6' }, { label: 'Allocatable', value: '22.40 (100%)', color: '#8f98a6' }]
-      },
-      {
-        title: 'Disk Usage (Root Filesystem)', icon: 'disk', iconColor: '#1d8fe1', color: '#2f80ed', dash: dash(32.1), center: '32.1%', unit: 'Used', small: true, rows: [
-          { label: 'Used', value: '21.4 GiB (32.1%)', color: '#2f80ed' }, { label: 'Available', value: '45.4 GiB (67.9%)', color: '#c9ced6' },
-          { label: 'Capacity', value: '66.8 GiB (100%)', color: '#8f98a6' }]
-      }
-    ];
+  private buildDonuts(cpu: any, memory: any, filesystem: any): any[] {
+    const make = (title: string, icon: string, used: unknown, capacity: unknown, bytes = false) => {
+      if (typeof used !== 'number' || typeof capacity !== 'number' || capacity <= 0) return null;
+      const usedPct = Math.max(0, Math.min(100, used / capacity * 100));
+      const circumference = 2 * Math.PI * 44;
+      const formatValue = (value: number) => bytes ? this.bytes(value) : `${this.format(value)} Cores`;
+      return {
+        title, icon, iconColor: '#1d8fe1', color: '#2f80ed',
+        dash: `${(usedPct / 100) * circumference} ${circumference}`,
+        center: bytes ? this.bytes(capacity).replace(' GiB', '') : this.format(capacity),
+        unit: bytes ? 'GiB' : 'Cores',
+        rows: [
+          { label: 'Used', value: `${formatValue(used)} (${this.format(usedPct, '%')})`, color: '#2f80ed' },
+          { label: 'Available', value: formatValue(Math.max(0, capacity - used)), color: '#c9ced6' },
+          { label: 'Allocatable', value: formatValue(capacity), color: '#8f98a6' }
+        ]
+      };
+    };
+    return [
+      make('CPU Breakdown', 'cpu', cpu.usageCores, cpu.allocatableCores),
+      make('Memory Breakdown', 'memory', memory.workingSetBytes, memory.allocatableBytes, true),
+      make('Disk Usage (Root Filesystem)', 'disk', filesystem.usedBytes, filesystem.capacityBytes, true)
+    ].filter(Boolean);
   }
 
   private buildChart(c: Chart): void {
     const L = 48, R = 436, T = 8, B = 118, W = R - L, H = B - T;
     const y = (v: number) => B - (v / c.max) * H;
     c.yTicks = c.ticks.map(t => ({ y: y(t), label: t + c.unit }));
-    const labels = ['13:30', '13:45', '14:00', '14:15', '14:30', '14:45', '15:00', '15:15'];
-    c.xTicks = labels.map((label, i) => ({ x: L + 14 + i * ((W - 28) / 7), label }));
+    const labels = c.timeLabels || [];
+    c.xTicks = labels.map((label, i) => ({
+      x: labels.length <= 1 ? L + W / 2 : L + (i * W) / (labels.length - 1),
+      label
+    }));
     c.series.forEach(s => {
-      const pts = s.data.map((v, i) => `${(L + (i * W) / (s.data.length - 1)).toFixed(1)} ${y(v).toFixed(1)}`);
+      const pts = s.data.map((v, i) => `${(s.data.length <= 1 ? L + W / 2 : L + (i * W) / (s.data.length - 1)).toFixed(1)} ${y(v).toFixed(1)}`);
+      if (!pts.length) return;
       s.path = 'M' + pts.join(' L');
       s.areaPath = `${s.path} L${R} ${B} L${L} ${B} Z`;
     });
@@ -531,7 +544,7 @@ export class NodeDetailsComponent implements OnInit {
 
     const L = 48, W = 388;
     const svgX = +((L + pct * W).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct);
+    const timeLabel = this.getTimeLabelForPct(pct, hoveredChart.tooltipTimeLabels || []);
 
     let tooltipPct = pct * 100;
     if (pct > 0.5) {
@@ -540,15 +553,7 @@ export class NodeDetailsComponent implements OnInit {
       tooltipPct = Math.min(54, pct * 100 + 4);
     }
 
-    // Synchronize hover state across charts in the same row
-    let targetCharts: Chart[];
-    if (hoveredChart === this.charts[0] || hoveredChart === this.charts[1]) {
-      targetCharts = [this.charts[0], this.charts[1]];
-    } else if (hoveredChart === this.charts[2]) {
-      targetCharts = [this.charts[2]];
-    } else {
-      targetCharts = this.charts.slice(3);
-    }
+    const targetCharts = [hoveredChart];
 
     targetCharts.forEach(c => {
       c.hovered = true;
@@ -581,14 +586,10 @@ export class NodeDetailsComponent implements OnInit {
     });
   }
 
-  private getTimeLabelForPct(pct: number): string {
-    const totalMins = Math.round(810 + pct * 105);
-    const hh = Math.floor(totalMins / 60);
-    const mm = totalMins % 60;
-    const nextMm = (mm + 1) % 60;
-    const nextHh = mm + 1 >= 60 ? (hh + 1) % 24 : hh;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `2024-09-24, ${pad(hh)}:${pad(mm)} – ${pad(nextHh)}:${pad(nextMm)}`;
+  private getTimeLabelForPct(pct: number, labels: string[]): string {
+    if (!labels.length) return '-';
+    const index = Math.min(labels.length - 1, Math.round(pct * (labels.length - 1)));
+    return labels[index];
   }
 
   goToKubernetes(): void {
@@ -596,18 +597,22 @@ export class NodeDetailsComponent implements OnInit {
   }
 
   goToCluster(): void {
-    this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: this.node.cluster || 'aks-live' } });
+    this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: this.node.cluster || undefined } });
   }
 
   goBackToNodes(): void {
     this.router.navigate(['/kubernetes-node']);
   }
 
-  onPodClick(podName: string): void {
-    this.router.navigate(['/pod-details'], { queryParams: { pod: podName, name: podName } });
+  onPodClick(pod: any): void {
+    this.router.navigate(['/pod-details'], {
+      queryParams: { pod: pod.name, name: pod.name, namespace: pod.ns, cluster: this.node.cluster }
+    });
   }
 
   onNamespaceClick(nsName: string): void {
-    this.router.navigate(['/namespace-details'], { queryParams: { namespace: nsName, name: nsName } });
+    this.router.navigate(['/namespace-details'], {
+      queryParams: { namespace: nsName, name: nsName, cluster: this.node.cluster }
+    });
   }
 }

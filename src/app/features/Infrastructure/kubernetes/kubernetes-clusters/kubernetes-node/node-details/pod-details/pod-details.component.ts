@@ -2,13 +2,15 @@ import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { forkJoin } from 'rxjs';
+import { dash, K8S_TIME_RANGES, K8sApiService } from '../../../../../../../services/k8s-api.service';
 
 interface Container {
   name: string;
   image: string;
   state: string;
   ready: string;
-  restarts: number;
+  restarts: number | string;
   cpuUsage: string;
   memUsage: string;
 }
@@ -57,89 +59,223 @@ interface DonutSegment {
   styleUrls: ['./pod-details.component.css']
 })
 export class PodDetailsComponent implements OnInit {
-  breadcrumbs = ['Kubernetes', 'aks-live', 'Namespaces', 'astroshop', 'Pods'];
-  podName = 'flagd-6c6c6c5bdf-qxnlr';
+  breadcrumbs = ['Kubernetes', '', 'Namespaces', '', 'Pods'];
+  podName = '';
+  cluster = '';
+  unavailableSections: string[] = [];
 
-  constructor(private route: ActivatedRoute, private router: Router) { }
+  constructor(private route: ActivatedRoute, private router: Router, private api: K8sApiService) { }
 
   ngOnInit(): void {
     this.route.queryParamMap.subscribe(params => {
       const name = params.get('name') || params.get('pod');
-      if (name) {
-        this.podName = name;
-      }
-      const ns = params.get('namespace');
-      if (ns) {
-        this.podMeta.namespace = ns;
-        if (this.breadcrumbs && this.breadcrumbs.length >= 4) {
-          this.breadcrumbs[3] = ns;
-        }
-      }
+      this.podName = name || '';
+      this.cluster = params.get('cluster') || '';
+      this.podMeta.namespace = params.get('namespace') || '';
+      this.breadcrumbs = ['Kubernetes', this.cluster, 'Namespaces', this.podMeta.namespace, 'Pods'];
+      if (this.podName && this.podMeta.namespace && this.cluster) this.loadPod();
     });
+  }
+
+  private loadPod(): void {
+    const range = K8S_TIME_RANGES[1];
+    this.unavailableSections = [];
+    forkJoin({
+      details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName, range),
+      chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName, range),
+      containers: this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName, range),
+      volumes: this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName, range),
+      events: this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, range),
+      logs: this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, range)
+    }).subscribe(data => {
+      if (!data.details) this.unavailableSections.push('Pod summary');
+      if (!data.chart) this.unavailableSections.push('Resource charts');
+      if (!data.containers) this.unavailableSections.push('Containers');
+      if (!data.volumes) this.unavailableSections.push('Volumes');
+      if (!data.events) this.unavailableSections.push('Events');
+      if (!data.logs) this.unavailableSections.push('Logs');
+      this.unavailableSections.push('Processes (not collected)');
+
+      const details: any = data.details || {};
+      const cpu = details.cpu || {};
+      const memory = details.memory || {};
+      const format = (value: unknown, suffix = '') =>
+        typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
+      const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
+        const divisor = unit === 'GiB' ? 1024 ** 3 : 1024 ** 2;
+        return `${Number((value / divisor).toFixed(2))} ${unit}`;
+      };
+      this.status = { state: dash(details.status), detail: dash(details.qosClass) };
+      this.podMeta = {
+        namespace: dash(details.namespace),
+        workload: dash(typeof details.owner === 'string' ? details.owner : details.owner?.name),
+        type: dash(details.owner?.kind),
+        node: dash(details.node),
+        ip: dash(details.ip),
+        created: dash(details.created),
+        age: typeof details.ageSeconds === 'number' ? `${Math.floor(details.ageSeconds / 3600)}h` : '-'
+      };
+      this.node = { name: dash(details.node), ip: dash(details.hostIp) };
+      this.cpuAllocated = {
+        value: format(cpu.requestCores == null ? null : cpu.requestCores * 1000),
+        unit: 'mCores',
+        usagePct: typeof cpu.usagePctOfRequest === 'number' ? cpu.usagePctOfRequest : null
+      };
+      this.memAllocated = {
+        value: bytes(memory.requestBytes),
+        unit: '',
+        usagePct: typeof memory.usagePctOfRequest === 'number' ? memory.usagePctOfRequest : null
+      };
+      this.containersSummary = {
+        ready: dash(details.containers?.ready),
+        total: dash(details.containers?.total),
+        status: dash(details.status)
+      };
+      this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: range };
+      this.cpuBreakdown = this.breakdown(cpu.usageCores, cpu.requestCores, 'mCores');
+      this.cpuBreakdownCenter = {
+        value: typeof cpu.usageCores === 'number' ? format(cpu.usageCores * 1000) : '-',
+        unit: 'mCores',
+        pct: typeof cpu.usagePctOfRequest === 'number' ? `(${format(cpu.usagePctOfRequest, '%')})` : ''
+      };
+      this.memBreakdown = this.breakdown(memory.workingSetBytes, memory.requestBytes, 'MiB');
+      this.memBreakdownCenter = {
+        value: typeof memory.workingSetBytes === 'number' ? bytes(memory.workingSetBytes) : '-',
+        unit: '',
+        pct: typeof memory.usagePctOfRequest === 'number' ? `(${format(memory.usagePctOfRequest, '%')})` : ''
+      };
+
+      const chart: any = data.chart || {};
+      const points: any[] = Array.isArray(chart.series) ? chart.series : [];
+      const series = (field: string) => points
+        .filter(point => typeof point[field] === 'number')
+        .map(point => point[field] as number);
+      this.cpuUsageSeries = series('cpu_pct_of_request');
+      this.memUsageSeries = series('memory_pct_of_request');
+      this.networkIncoming = series('network_rx_bytes_per_sec').map(value => value * 8 / 1e6);
+      this.networkOutgoing = series('network_tx_bytes_per_sec').map(value => value * 8 / 1e6);
+      this.xLabels = points.map(point => new Date(point.time_bucket)
+        .toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      this.cpuRequestsLine = typeof chart.cpuRequestCores === 'number' ? 100 : null;
+      this.cpuLimitsLine = typeof chart.cpuLimitLinePct === 'number' ? chart.cpuLimitLinePct : null;
+      this.memRequestsLine = typeof chart.memoryRequestBytes === 'number' ? 100 : null;
+      this.memLimitsLine = typeof chart.memoryLimitLinePct === 'number' ? chart.memoryLimitLinePct : null;
+      this.chartHover.cpu.requests = this.cpuRequestsLine ?? 0;
+      this.chartHover.cpu.limits = this.cpuLimitsLine ?? 0;
+      this.chartHover.mem.requests = this.memRequestsLine ?? 0;
+      this.chartHover.mem.limits = this.memLimitsLine ?? 0;
+      this.cpuYMax = this.axisMax(this.cpuUsageSeries, this.cpuLimitsLine);
+      this.memYMax = this.axisMax(this.memUsageSeries, this.memLimitsLine);
+      this.cpuYTicks = this.axisTicks(this.cpuYMax);
+      this.memYTicks = this.axisTicks(this.memYMax);
+      this.networkYMax = this.axisMax([...this.networkIncoming, ...this.networkOutgoing]);
+      this.networkYTicks = this.axisTicks(this.networkYMax);
+
+      this.containers = (data.containers || []).map((row: any) => ({
+        name: dash(row.name), image: dash(row.image), state: dash(row.state),
+        ready: row.ready == null ? '-' : row.ready ? 'Ready' : 'Not ready',
+        restarts: dash(row.restarts),
+        cpuUsage: row.cpuMillicores == null ? '-' : `${format(row.cpuMillicores)} mCores`,
+        memUsage: bytes(row.memoryBytes)
+      }));
+      this.volumeMounts = (data.volumes || []).map((row: any) => ({
+        name: dash(row.name), path: dash(row.mountPath ?? row.path), type: dash(row.type),
+        source: dash(row.source), readOnly: row.readOnly == null ? '-' : row.readOnly ? 'Yes' : 'No'
+      }));
+      this.podEvents = (data.events || []).map((row: any) => ({
+        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message)
+      }));
+      this.logs = (data.logs || []).map((row: any) => ({
+        timestamp: dash(row.timestamp), message: dash(row.message)
+      }));
+      this.processes = [];
+      this.logContainer = dash(this.containers[0]?.name);
+    });
+  }
+
+  private breakdown(used: unknown, requested: unknown, unit: 'mCores' | 'MiB'): DonutSegment[] {
+    if (typeof used !== 'number' || typeof requested !== 'number' || requested <= 0) return [];
+    const usedValue = unit === 'mCores' ? used * 1000 : used / (1024 ** 2);
+    const totalValue = unit === 'mCores' ? requested * 1000 : requested / (1024 ** 2);
+    const usedPct = Math.max(0, Math.min(100, used / requested * 100));
+    return [
+      { label: 'Used', value: `${Number(usedValue.toFixed(2))} ${unit} (${Number(usedPct.toFixed(2))}%)`, pct: usedPct, color: '#2E6BE6' },
+      { label: 'Available within request', value: `${Number(Math.max(0, totalValue - usedValue).toFixed(2))} ${unit}`, pct: 100 - usedPct, color: '#D9E2EC' }
+    ];
+  }
+
+  private axisMax(values: number[], reference: number | null = null): number {
+    const maximum = Math.max(0, ...values, reference ?? 0);
+    return Math.max(100, Math.ceil(maximum / 50) * 50);
+  }
+
+  private axisTicks(maximum: number): number[] {
+    return [0, maximum / 3, 2 * maximum / 3, maximum];
   }
 
   onBreadcrumbClick(crumb: string): void {
     if (crumb === 'Kubernetes') {
       this.router.navigate(['/kubernetes']);
-    } else if (crumb === 'aks-live') {
-      this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: 'aks-live' } });
+    } else if (crumb === this.cluster) {
+      this.router.navigate(['/kubernetes-cluster'], { queryParams: { cluster: this.cluster } });
     } else if (crumb === 'Namespaces') {
-      this.router.navigate(['/kubernetes-namespace'], { queryParams: { cluster: 'aks-live' } });
-    } else if (crumb === 'astroshop' || crumb === this.podMeta.namespace) {
+      this.router.navigate(['/kubernetes-namespace'], { queryParams: { cluster: this.cluster } });
+    } else if (crumb === this.podMeta.namespace) {
       this.router.navigate(['/namespace-details'], {
-        queryParams: { namespace: this.podMeta.namespace || 'astroshop', name: this.podMeta.namespace || 'astroshop' }
+        queryParams: { namespace: this.podMeta.namespace, name: this.podMeta.namespace, cluster: this.cluster }
       });
     } else if (crumb === 'Pods' || crumb === 'Workloads') {
-      this.router.navigate(['/kubernetes-workload'], { queryParams: { cluster: 'aks-live' } });
+      this.router.navigate(['/kubernetes-workload'], { queryParams: { cluster: this.cluster } });
     }
   }
 
   onNamespaceClick(nsName: string): void {
     this.router.navigate(['/namespace-details'], {
-      queryParams: { namespace: nsName, name: nsName, cluster: 'aks-live' }
+      queryParams: { namespace: nsName, name: nsName, cluster: this.cluster }
     });
   }
 
   podMeta = {
-    namespace: 'astroshop',
-    workload: 'flagd',
-    type: 'Deployment',
-    node: 'aks-default-24770023-vmss00001w',
-    ip: '10.244.1.23',
-    created: '32d 4h ago',
-    age: '29 min 26 s'
+    namespace: '',
+    workload: '-',
+    type: '-',
+    node: '-',
+    ip: '-',
+    created: '-',
+    age: '-'
   };
 
   tabs = ['Overview', 'Containers', 'Processes', 'Events', 'Logs', 'YAML'];
   activeTab = 'Overview';
 
   // ---- Summary cards ----
-  cpuAllocated = { value: '300', unit: 'mCores', usagePct: 28.3 };
-  memAllocated = { value: '512', unit: 'MiB', usagePct: 47.9 };
-  containersSummary = { ready: 2, total: 2, status: 'Running' };
-  restarts = { count: 0, window: 'Last 24 hours' };
-  status = { state: 'Running', detail: 'Ready' };
-  node = { name: 'aks-default-24770023-vmss00001w', ip: '10.224.0.7' };
+  cpuAllocated = { value: '-', unit: '', usagePct: null as number | null };
+  memAllocated = { value: '-', unit: '', usagePct: null as number | null };
+  containersSummary = { ready: '-', total: '-', status: '-' };
+  restarts = { count: '-', window: 'Reported by backend' };
+  status = { state: '-', detail: '-' };
+  node = { name: '-', ip: '-' };
 
   // ---- Line chart series (values are % of allocated, plotted on a 0-360 scale) ----
-  cpuUsageSeries = [22, 24, 30, 26, 23, 25, 33, 28, 24, 22, 26, 30, 25, 23, 27, 24, 22, 25, 29, 26];
-  cpuRequestsLine = 100; // dashed purple reference line (%)
-  cpuLimitsLine = 300; // dashed pink reference line (%)
+  cpuUsageSeries: number[] = [];
+  cpuRequestsLine: number | null = null;
+  cpuLimitsLine: number | null = null;
   cpuYMax = 360;
   cpuYTicks = [0, 120, 240, 360];
 
-  memUsageSeries = [46, 45, 47, 48, 46, 45, 47, 49, 46, 45, 47, 48, 46, 47, 45, 46, 48, 47, 46, 47];
-  memRequestsLine = 65;
-  memLimitsLine = 180;
+  memUsageSeries: number[] = [];
+  memRequestsLine: number | null = null;
+  memLimitsLine: number | null = null;
   memYMax = 180;
   memYTicks = [0, 60, 120, 180];
 
-  networkIncoming = [95, 105, 100, 110, 98, 108, 102, 96, 112, 104, 99, 107, 101, 109, 97, 103, 110, 100, 106, 102];
-  networkOutgoing = [18, 22, 15, 20, 17, 24, 19, 16, 21, 18, 23, 17, 20, 19, 22, 16, 21, 18, 20, 19];
+  networkIncoming: number[] = [];
+  networkOutgoing: number[] = [];
   networkYMax = 200;
   networkYTicks = [0, 100, 200];
 
-  xLabels = ['13:30', '13:45', '14:00', '14:15', '14:30', '14:45', '15:00', '15:15'];
+  xLabels: string[] = [];
 
   // ---- Hover tooltips state ----
   chartHover = {
@@ -150,14 +286,14 @@ export class PodDetailsComponent implements OnInit {
     activeChart: 'cpu' as 'cpu' | 'mem' | 'net',
     cpu: {
       usage: 0,
-      requests: 100,
-      limits: 300,
+      requests: 0,
+      limits: 0,
       y: 0
     },
     mem: {
       usage: 0,
-      requests: 65,
-      limits: 180,
+      requests: 0,
+      limits: 0,
       y: 0
     },
     net: {
@@ -225,78 +361,36 @@ export class PodDetailsComponent implements OnInit {
   }
 
   private getTimeLabelForPct(pct: number): string {
-    const totalMins = Math.round(810 + pct * 105);
-    const hh = Math.floor(totalMins / 60);
-    const mm = totalMins % 60;
-    const nextMm = (mm + 1) % 60;
-    const nextHh = mm + 1 >= 60 ? (hh + 1) % 24 : hh;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `2024-09-24, ${pad(hh)}:${pad(mm)} – ${pad(nextHh)}:${pad(nextMm)}`;
+    if (!this.xLabels.length) return '-';
+    const index = Math.min(this.xLabels.length - 1, Math.round(pct * (this.xLabels.length - 1)));
+    return this.xLabels[index];
   }
 
   // ---- Donuts ----
-  cpuBreakdown: DonutSegment[] = [
-    { label: 'User', value: '45 mCores (15.0%)', pct: 15.0, color: '#2E6BE6' },
-    { label: 'System', value: '28 mCores (9.3%)', pct: 9.3, color: '#7C3AED' },
-    { label: 'I/O Wait', value: '8 mCores (2.7%)', pct: 2.7, color: '#F97316' },
-    { label: 'Idle', value: '219 mCores (72.7%)', pct: 72.7, color: '#D9E2EC' }
-  ];
-  cpuBreakdownCenter = { value: '85', unit: 'mCores', pct: '(28.3%)' };
+  cpuBreakdown: DonutSegment[] = [];
+  cpuBreakdownCenter = { value: '-', unit: '', pct: '' };
 
-  memBreakdown: DonutSegment[] = [
-    { label: 'Used', value: '245 MiB (47.9%)', pct: 47.9, color: '#22A06B' },
-    { label: 'Cache', value: '86 MiB (16.8%)', pct: 16.8, color: '#2E6BE6' },
-    { label: 'Buffers', value: '32 MiB (6.3%)', pct: 6.3, color: '#7C3AED' },
-    { label: 'Free', value: '249 MiB (49.0%)', pct: 29.0, color: '#D9E2EC' }
-  ];
-  memBreakdownCenter = { value: '245', unit: 'MiB', pct: '(47.9%)' };
+  memBreakdown: DonutSegment[] = [];
+  memBreakdownCenter = { value: '-', unit: '', pct: '' };
 
-  filesystemBreakdown: DonutSegment[] = [
-    { label: 'Used', value: '8.2 GiB (32.1%)', pct: 32.1, color: '#2E6BE6' },
-    { label: 'Available', value: '17.4 GiB (67.9%)', pct: 67.9, color: '#BBD3F5' },
-    { label: 'Capacity', value: '25.6 GiB (100%)', pct: 0, color: '#EDF1F7' }
-  ];
-  filesystemCenter = { value: '8.2', unit: 'GiB', pct: '(32.1%)' };
+  filesystemBreakdown: DonutSegment[] = [];
+  filesystemCenter = { value: '-', unit: '', pct: '' };
 
   // ---- Containers table ----
-  containers: Container[] = [
-    { name: 'flagd', image: 'ghcr.io/open-feature/flagd:latest', state: 'Running', ready: '1/1', restarts: 0, cpuUsage: '62 mCores (20.7%)', memUsage: '142 MiB (55.5%)' },
-    { name: 'flagd-ui', image: 'ghcr.io/open-feature/flagd-ui:latest', state: 'Running', ready: '1/1', restarts: 0, cpuUsage: '23 mCores (7.6%)', memUsage: '103 MiB (40.2%)' }
-  ];
+  containers: Container[] = [];
 
   // ---- Processes table ----
-  processes: ProcessRow[] = [
-    { pid: 1, process: '/flagd', cpu: '18.2 mCores', memory: '64 MiB', cpuPct: '20.7%', memPct: '25.6%' },
-    { pid: 14, process: '/flagd-ui', cpu: '12.6 mCores', memory: '48 MiB', cpuPct: '14.3%', memPct: '18.8%' },
-    { pid: 27, process: 'node', cpu: '6.1 mCores', memory: '32 MiB', cpuPct: '6.9%', memPct: '12.5%' },
-    { pid: 38, process: 'nginx', cpu: '3.4 mCores', memory: '21 MiB', cpuPct: '3.8%', memPct: '8.2%' },
-    { pid: 51, process: '/bin/sh', cpu: '1.2 mCores', memory: '8 MiB', cpuPct: '1.3%', memPct: '3.1%' }
-  ];
+  processes: ProcessRow[] = [];
 
   // ---- Volume mounts ----
-  volumeMounts: VolumeMount[] = [
-    { name: 'config', path: '/etc/flagd', type: 'ConfigMap', source: 'flagd-config', readOnly: 'Yes' },
-    { name: 'data', path: '/var/lib/flagd', type: 'EmptyDir', source: '-', readOnly: 'No' }
-  ];
+  volumeMounts: VolumeMount[] = [];
 
   // ---- Pod events ----
-  podEvents: PodEvent[] = [
-    { timestamp: '2024-09-24 15:06:12', type: 'Normal', reason: 'Pulled', message: 'Successfully pulled image "ghcr.io/..."' },
-    { timestamp: '2024-09-24 15:06:21', type: 'Normal', reason: 'Created', message: 'Created container flagd' },
-    { timestamp: '2024-09-24 15:06:22', type: 'Normal', reason: 'Started', message: 'Started container flagd' },
-    { timestamp: '2024-09-24 15:06:22', type: 'Normal', reason: 'Pulled', message: 'Successfully pulled image "ghcr.io/..."' },
-    { timestamp: '2024-09-24 15:06:23', type: 'Normal', reason: 'Created', message: 'Created container flagd-ui' }
-  ];
+  podEvents: PodEvent[] = [];
 
   // ---- Logs ----
-  logContainer = 'flagd';
-  logs: LogRow[] = [
-    { timestamp: '2025-15:02', message: '{"level":"info","msg":"server started","port":8013}' },
-    { timestamp: '2025-15:03', message: '{"level":"info","msg":"configuration loaded"}' },
-    { timestamp: '2025-15:05', message: '{"level":"debug","msg":"watching config changes"}' },
-    { timestamp: '2025-15:07', message: '{"level":"info","msg":"feature store initialized"}' },
-    { timestamp: '2025-15:10', message: '{"level":"info","msg":"health check passed"}' }
-  ];
+  logContainer = '';
+  logs: LogRow[] = [];
 
   // Containers pagination
   containerSearch = '';
@@ -499,10 +593,10 @@ export class PodDetailsComponent implements OnInit {
 
   // ---- Helpers ----
   buildPolyline(series: number[], yMax: number, width = 500, height = 150): string {
-    const step = width / (series.length - 1);
+    if (!series.length) return '';
     return series
       .map((v, i) => {
-        const x = i * step;
+        const x = series.length === 1 ? width / 2 : (i * width) / (series.length - 1);
         const y = height - (v / yMax) * height;
         return `${x.toFixed(1)},${y.toFixed(1)}`;
       })
@@ -510,17 +604,17 @@ export class PodDetailsComponent implements OnInit {
   }
 
   buildAreaPath(series: number[], yMax: number, width = 500, height = 150): string {
-    const step = width / (series.length - 1);
+    if (!series.length) return '';
     const pts = series.map((v, i) => {
-      const x = i * step;
+      const x = series.length === 1 ? width / 2 : (i * width) / (series.length - 1);
       const y = height - (v / yMax) * height;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     });
     return `M0,${height} L${pts.join(' L')} L${width},${height} Z`;
   }
 
-  lineY(value: number, yMax: number, height = 150): number {
-    return height - (value / yMax) * height;
+  lineY(value: number | null, yMax: number, height = 150): number {
+    return value == null ? 0 : height - (value / yMax) * height;
   }
 
   conicGradient(segments: DonutSegment[]): string {

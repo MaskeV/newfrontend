@@ -50,6 +50,10 @@
             </div>
         </section>
 
+        <p *ngIf="unavailableSections.length" role="status" class="data-unavailable">
+            Data unavailable for: {{ unavailableSections.join(', ') }}.
+        </p>
+
         <!-- Summary cards (Strictly in one line as in image) -->
         <section class="summary-cards">
             <div class="summary-card" [title]="'CPU Allocated: ' + cpuAllocated.value + ' ' + cpuAllocated.unit + ' (Usage ' + cpuAllocated.usagePct + '%)'">
@@ -62,10 +66,10 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">CPU (Allocated)</div>
+                    <div class="summary-label">CPU (Requested)</div>
                     <div class="summary-value">{{ cpuAllocated.value }} <span class="unit">{{ cpuAllocated.unit
                             }}</span></div>
-                    <div class="summary-sub">↓ Usage {{ cpuAllocated.usagePct }}%</div>
+                    <div class="summary-sub">Usage {{ cpuAllocated.usagePct ?? '-' }}%</div>
                 </div>
             </div>
 
@@ -78,10 +82,10 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Memory (Allocated)</div>
+                    <div class="summary-label">Memory (Requested)</div>
                     <div class="summary-value">{{ memAllocated.value }} <span class="unit">{{ memAllocated.unit
                             }}</span></div>
-                    <div class="summary-sub">↓ Usage {{ memAllocated.usagePct }}%</div>
+                    <div class="summary-sub">Usage {{ memAllocated.usagePct ?? '-' }}%</div>
                 </div>
             </div>
 
@@ -157,7 +161,7 @@
             <div class="section-header">
                 <div>
                     <h2>Resource analysis</h2>
-                    <p class="section-subtitle">Pod resource usage as a percentage of allocated resources.</p>
+                    <p class="section-subtitle">Pod resource usage as a percentage of container requests.</p>
                 </div>
                 <div class="section-controls">
                     <span class="control-label">View as</span>
@@ -169,7 +173,8 @@
             <div class="charts-row">
                 <!-- CPU Usage chart -->
                 <div class="chart-box">
-                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage (% of allocated)</div>
+                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage (% of request)</div>
+                    <p *ngIf="cpuUsageSeries.length === 0" class="data-unavailable">CPU chart data unavailable.</p>
                     <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'cpu')" (mouseleave)="onChartMouseLeave()">
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
                         <div class="chart-tooltip-box" [class.visible]="chartHover.hovered && chartHover.activeChart === 'cpu'"
@@ -199,9 +204,9 @@
                             </polygon>
                             <polyline [attr.points]="buildPolyline(cpuUsageSeries, cpuYMax)" class="line-stroke blue-line">
                             </polyline>
-                            <line x1="0" [attr.y1]="lineY(cpuRequestsLine, cpuYMax)" x2="500"
+                            <line *ngIf="cpuRequestsLine !== null" x1="0" [attr.y1]="lineY(cpuRequestsLine, cpuYMax)" x2="500"
                                 [attr.y2]="lineY(cpuRequestsLine, cpuYMax)" class="dashed-line purple-dash"></line>
-                            <line x1="0" [attr.y1]="lineY(cpuLimitsLine, cpuYMax)" x2="500"
+                            <line *ngIf="cpuLimitsLine !== null" x1="0" [attr.y1]="lineY(cpuLimitsLine, cpuYMax)" x2="500"
                                 [attr.y2]="lineY(cpuLimitsLine, cpuYMax)" class="dashed-line pink-dash"></line>
 
                             <!-- Vertical guide line (Animated: only on hover) -->
@@ -214,21 +219,22 @@
                         </svg>
                     </div>
                     <div class="y-labels">
-                        <span *ngFor="let t of [360,240,120,0]">{{ t }} %</span>
+                        <span *ngFor="let t of cpuYTicks.slice().reverse()">{{ t }} %</span>
                     </div>
                     <div class="x-labels">
                         <span *ngFor="let l of xLabels">{{ l }}</span>
                     </div>
                     <div class="chart-legend">
-                        <span class="legend-item"><i class="dot blue-dot"></i>CPU usage (% of allocated)</span>
-                        <span class="legend-item"><i class="dash purple-dot"></i>CPU requests (% of allocated)</span>
-                        <span class="legend-item"><i class="dash pink-dot"></i>CPU limits (% of allocated)</span>
+                        <span class="legend-item"><i class="dot blue-dot"></i>CPU usage (% of request)</span>
+                        <span class="legend-item" *ngIf="cpuRequestsLine !== null"><i class="dash purple-dot"></i>CPU request reference</span>
+                        <span class="legend-item" *ngIf="cpuLimitsLine !== null"><i class="dash pink-dot"></i>CPU limit</span>
                     </div>
                 </div>
 
                 <!-- Memory Usage chart -->
                 <div class="chart-box">
-                    <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Usage (% of allocated)</div>
+                    <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Usage (% of request)</div>
+                    <p *ngIf="memUsageSeries.length === 0" class="data-unavailable">Memory chart data unavailable.</p>
                     <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'mem')" (mouseleave)="onChartMouseLeave()">
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
                         <div class="chart-tooltip-box" [class.visible]="chartHover.hovered && chartHover.activeChart === 'mem'"
@@ -258,9 +264,9 @@
                             </polygon>
                             <polyline [attr.points]="buildPolyline(memUsageSeries, memYMax)" class="line-stroke green-line">
                             </polyline>
-                            <line x1="0" [attr.y1]="lineY(memRequestsLine, memYMax)" x2="500"
+                            <line *ngIf="memRequestsLine !== null" x1="0" [attr.y1]="lineY(memRequestsLine, memYMax)" x2="500"
                                 [attr.y2]="lineY(memRequestsLine, memYMax)" class="dashed-line purple-dash"></line>
-                            <line x1="0" [attr.y1]="lineY(memLimitsLine, memYMax)" x2="500"
+                            <line *ngIf="memLimitsLine !== null" x1="0" [attr.y1]="lineY(memLimitsLine, memYMax)" x2="500"
                                 [attr.y2]="lineY(memLimitsLine, memYMax)" class="dashed-line pink-dash"></line>
 
                             <!-- Vertical guide line (Animated: only on hover) -->
@@ -273,15 +279,15 @@
                         </svg>
                     </div>
                     <div class="y-labels">
-                        <span *ngFor="let t of [180,120,60,0]">{{ t }} %</span>
+                        <span *ngFor="let t of memYTicks.slice().reverse()">{{ t }} %</span>
                     </div>
                     <div class="x-labels">
                         <span *ngFor="let l of xLabels">{{ l }}</span>
                     </div>
                     <div class="chart-legend">
-                        <span class="legend-item"><i class="dot green-dot"></i>Memory usage (% of allocated)</span>
-                        <span class="legend-item"><i class="dash purple-dot"></i>Memory requests (% of allocated)</span>
-                        <span class="legend-item"><i class="dash pink-dot"></i>Memory limits (% of allocated)</span>
+                        <span class="legend-item"><i class="dot green-dot"></i>Memory usage (% of request)</span>
+                        <span class="legend-item" *ngIf="memRequestsLine !== null"><i class="dash purple-dot"></i>Memory request reference</span>
+                        <span class="legend-item" *ngIf="memLimitsLine !== null"><i class="dash pink-dot"></i>Memory limit</span>
                     </div>
                 </div>
 
@@ -339,6 +345,7 @@
             <div class="card donut-card">
                 <div class="section-header small-header">
                     <div class="chart-title"><span class="chart-icon fs-i">▥</span> Filesystem Usage</div>
+                    <p *ngIf="filesystemBreakdown.length === 0" class="data-unavailable">Pod filesystem metrics are unavailable.</p>
                 </div>
                 <div class="donut-body">
                     <div class="donut" [style.background]="conicGradient(filesystemBreakdown)"
@@ -364,6 +371,9 @@
                 <div class="section-header small-header">
                     <div class="chart-title"><span class="chart-icon net-i">▤</span> Network I/O (Mbps)</div>
                 </div>
+                <p *ngIf="networkIncoming.length === 0 && networkOutgoing.length === 0" class="data-unavailable">
+                    Network chart data unavailable.
+                </p>
                 <div class="chart-card-body">
                     <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'net')" (mouseleave)="onChartMouseLeave()">
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
@@ -402,7 +412,7 @@
                         </svg>
                     </div>
                     <div class="y-labels">
-                        <span *ngFor="let t of [200,100,0]">{{ t }}</span>
+                        <span *ngFor="let t of networkYTicks.slice().reverse()">{{ t }}</span>
                     </div>
                     <div class="x-labels">
                         <span *ngFor="let l of xLabels">{{ l }}</span>
@@ -456,6 +466,9 @@
                                 <td>{{ c.restarts }}</td>
                                 <td>{{ c.cpuUsage }}</td>
                                 <td>{{ c.memUsage }}</td>
+                            </tr>
+                            <tr *ngIf="filteredContainers.length === 0">
+                                <td colspan="6" class="empty-state">No container data available.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -529,6 +542,9 @@
                                 <td>{{ p.cpuPct }}</td>
                                 <td>{{ p.memPct }}</td>
                             </tr>
+                            <tr *ngIf="filteredProcesses.length === 0">
+                                <td colspan="6" class="empty-state">Process metrics are not collected.</td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -600,6 +616,9 @@
                                 <td>{{ v.source }}</td>
                                 <td>{{ v.readOnly }}</td>
                             </tr>
+                            <tr *ngIf="filteredVolumeMounts.length === 0">
+                                <td colspan="5" class="empty-state">No volume data available.</td>
+                            </tr>
                         </tbody>
                     </table>
                 </div>
@@ -665,6 +684,9 @@
                                 <td>{{ e.type }}</td>
                                 <td>{{ e.reason }}</td>
                                 <td class="muted truncate">{{ e.message }}</td>
+                            </tr>
+                            <tr *ngIf="filteredPodEvents.length === 0">
+                                <td colspan="4" class="empty-state">No event data available for this pod.</td>
                             </tr>
                         </tbody>
                     </table>
@@ -736,6 +758,9 @@
                             <tr *ngFor="let l of pagedLogs">
                                 <td class="muted">{{ l.timestamp }}</td>
                                 <td class="muted">{{ l.message }}</td>
+                            </tr>
+                            <tr *ngIf="filteredLogs.length === 0">
+                                <td colspan="2" class="empty-state">No log data available.</td>
                             </tr>
                         </tbody>
                     </table>
