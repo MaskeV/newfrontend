@@ -1,0 +1,157 @@
+import { Injectable } from '@angular/core';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, of } from 'rxjs';
+import { catchError, map } from 'rxjs/operators';
+import { environment } from '../../environments/environment';
+
+/** Time range labels used by the Kubernetes pages' dropdowns. */
+export const K8S_TIME_RANGES = ['Last 15 minutes', 'Last 30 minutes', 'Last 1 hour', 'Last 6 hours', 'Last 24 hours'];
+
+const RANGE_MINUTES: Record<string, number> = {
+  'Last 15 minutes': 15,
+  'Last 30 minutes': 30,
+  'Last 1 hour': 60,
+  'Last 6 hours': 360,
+  'Last 24 hours': 1440,
+};
+
+/** yyyyMMddHHmm in the browser's local time (the backend parses it as Asia/Kolkata). */
+function fmt(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}`;
+}
+
+export function k8sRange(label: string): { st: string; et: string } {
+  const et = new Date();
+  const st = new Date(et.getTime() - (RANGE_MINUTES[label] ?? 30) * 60000);
+  return { st: fmt(st), et: fmt(et) };
+}
+
+/** Show "-" for a missing value. */
+export function dash(v: any, suffix = ''): string {
+  return v === null || v === undefined || v === '' ? '-' : `${v}${suffix}`;
+}
+
+/** Number or 0, for fields the template formats with toFixed(). */
+export function num(v: any): number {
+  return typeof v === 'number' && isFinite(v) ? v : 0;
+}
+
+export interface K8sInventoryCluster {
+  name: string;
+  meta: string;
+  status: 'Issues' | 'Healthy';
+  provider: string;
+  providerIcon: 'azure' | 'gcp' | 'aws' | 'generic';
+  clusterIcon: 'aks' | 'gke' | 'eks' | 'cube';
+  version: string;
+  namespaces: number;
+  workloads: number;
+  services: number;
+  nodes: number;
+  pods: number;
+  alertsCount: number | null;
+  alertsDetail: string;
+  resourcePressure: { status: 'normal' | 'pressure'; text: string };
+  telemetry: 'Reporting' | 'Stale';
+  statusReasons?: string[];
+  lastSeen?: string;
+}
+
+export interface K8sInventorySummary {
+  alertingClusters?: number | null;
+  criticalAlerts?: number | null;
+  warningAlerts?: number | null;
+  resourcePressureClusters?: number | null;
+  cpuPressureCount?: number | null;
+  memoryPressureCount?: number | null;
+  diskPressureCount?: number | null;
+  staleTelemetryClusters?: number | null;
+}
+
+export interface K8sClusterSummary {
+  totalNodes: number;
+  totalPods: number;
+  podsRunning: number;
+  podsPending: number;
+  podsFailed: number;
+  namespaces: number;
+  deployments: number;
+  deploymentsHealthy: number;
+  deploymentsUnhealthy: number;
+  services: number;
+  health: string;
+}
+
+/**
+ * Client for the Kubernetes service (k8s-latest): /api/k8s/{clusters,count,table,details,chart}.
+ * Every call returns the inner `serviceResponse` (or null on error / non-success status).
+ */
+@Injectable({ providedIn: 'root' })
+export class K8sApiService {
+  private readonly base = 'http://localhost:12050/api/k8s';
+
+  constructor(private http: HttpClient) {}
+
+  private get<T = any>(path: string, params: Record<string, string | undefined | null>): Observable<T | null> {
+    let p = new HttpParams();
+    Object.entries(params).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') p = p.set(k, v);
+    });
+    return this.http.get<any>(`${this.base}/${path}`, { params: p }).pipe(
+      map(res => (res && res.serviceStatus === 'Success' ? (res.serviceResponse as T) : null)),
+      catchError(() => of(null))
+    );
+  }
+
+  /** Cluster dropdown: { clusterName: [{nodeName, hostName}] } */
+  clusters() {
+    return this.get<Record<string, { nodeName: string; hostName: string }[]>>('clusters', {});
+  }
+
+  /** Cluster inventory used by the Kubernetes landing page. */
+  inventoryClusters() {
+    return this.get<{
+      summary: K8sInventorySummary;
+      clusters: K8sInventoryCluster[];
+    }>('inventory/clusters', {});
+  }
+
+  /* ---------- counts ---------- */
+  countCluster(cluster: string, range: string) { return this.get<K8sClusterSummary>('count/cluster', { cluster, ...k8sRange(range) }); }
+  countNodes(cluster: string, range: string) { return this.get('count/nodes', { cluster, ...k8sRange(range) }); }
+  countNode(node: string, range: string) { return this.get('count/node', { node, ...k8sRange(range) }); }
+  countNamespaces(cluster: string, range: string) { return this.get('count/namespaces', { cluster, ...k8sRange(range) }); }
+  countNamespace(cluster: string, namespace: string, range: string) { return this.get('count/namespace', { cluster, namespace, ...k8sRange(range) }); }
+  countWorkloads(cluster: string, range: string, namespace?: string) { return this.get('count/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  countWorkload(cluster: string, namespace: string, kind: string, name: string, range: string) { return this.get('count/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
+  countPod(cluster: string, namespace: string, pod: string, range: string) { return this.get('count/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
+
+  /* ---------- tables ---------- */
+  tableNodes(cluster: string, range: string) { return this.get<any[]>('table/nodes', { cluster, ...k8sRange(range) }); }
+  tableNamespaces(cluster: string, range: string) { return this.get<any[]>('table/namespaces', { cluster, ...k8sRange(range) }); }
+  tableWorkloads(cluster: string, range: string, namespace?: string) { return this.get<any[]>('table/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  tableWorkloadPods(cluster: string, namespace: string, name: string, kind: string | undefined, range: string) { return this.get<any[]>('table/workloadPods', { cluster, namespace, name, kind, ...k8sRange(range) }); }
+  tableServices(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/services', { cluster, namespace, ...k8sRange(range) }); }
+  tableServiceDetails(cluster: string, namespace: string, service: string, range: string) { return this.get('table/serviceDetails', { cluster, namespace, service, ...k8sRange(range) }); }
+  tablePvcs(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/pvcs', { cluster, namespace, ...k8sRange(range) }); }
+  tableContainers(cluster: string, namespace: string, pod: string, range: string) { return this.get<any[]>('table/containers', { cluster, namespace, pod, ...k8sRange(range) }); }
+  tablePodVolumes(cluster: string, namespace: string, pod: string, range: string) { return this.get<any[]>('table/podVolumes', { cluster, namespace, pod, ...k8sRange(range) }); }
+  tableLogs(cluster: string, namespace: string, pod: string | undefined, range: string, size?: number) { return this.get<any[]>('table/logs', { cluster, namespace, pod, size: size?.toString(), ...k8sRange(range) }); }
+  tablePods(node: string, range: string, namespace?: string) { return this.get<any[]>('table/pods', { node, namespace, ...k8sRange(range) }); }
+  tableNodeConditions(node: string, range: string) { return this.get<any[]>('table/nodeConditions', { node, ...k8sRange(range) }); }
+
+  /* ---------- details (page headers) ---------- */
+  detailsNamespace(cluster: string, namespace: string, range: string) { return this.get('details/namespace', { cluster, namespace, ...k8sRange(range) }); }
+  detailsPod(cluster: string, namespace: string, pod: string, range: string) { return this.get('details/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
+  detailsNode(node: string, range: string) { return this.get('details/node', { node, ...k8sRange(range) }); }
+  detailsWorkload(cluster: string, namespace: string, kind: string, name: string, range: string) { return this.get('details/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
+
+  /* ---------- charts ---------- */
+  chartCluster(cluster: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/cluster', { cluster, resolution, aggregation, ...k8sRange(range) }); }
+  chartNodes(cluster: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/nodes', { cluster, resolution, aggregation, ...k8sRange(range) }); }
+  chartNode(node: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/node', { node, resolution, aggregation, ...k8sRange(range) }); }
+  chartNamespace(cluster: string, namespace: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/namespace', { cluster, namespace, resolution, aggregation, ...k8sRange(range) }); }
+  chartWorkload(cluster: string, namespace: string, name: string, kind: string | undefined, range: string, resolution?: string, aggregation?: string) { return this.get('chart/workload', { cluster, namespace, name, kind, resolution, aggregation, ...k8sRange(range) }); }
+  chartPod(cluster: string, namespace: string, pod: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/pod', { cluster, namespace, pod, resolution, aggregation, ...k8sRange(range) }); }
+}

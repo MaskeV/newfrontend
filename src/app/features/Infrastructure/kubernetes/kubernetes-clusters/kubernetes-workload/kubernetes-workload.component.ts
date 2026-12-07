@@ -1,0 +1,473 @@
+import { Component, OnInit, HostListener } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
+import { ExportService, ExportColumn } from '../../../../../services/export.service';
+import { K8sApiService, K8S_TIME_RANGES, num } from '../../../../../services/k8s-api.service';
+
+
+type WorkloadType = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'CronJob' | 'ReplicaSet';
+type WorkloadStatus = 'Healthy' | 'Degraded' | 'Completed' | 'Updating';
+type Tone = 'blue' | 'green' | 'orange' | 'purple';
+
+interface StatCard {
+  label: string;
+  value: string;
+  sub: string;
+  tone: Tone;
+  icon: 'cube' | 'check' | 'alert' | 'refresh' | 'database';
+  danger?: boolean;
+}
+
+interface TypeStat {
+  label: string;
+  type: WorkloadType;
+  count: number;
+  color: string;
+}
+
+interface StatusStat {
+  label: string;
+  count: number;
+  color: string;
+}
+
+interface NamespaceStat {
+  name: string;
+  workloads: number;
+  color: string;
+}
+
+interface TypeTab {
+  label: string;
+  type: WorkloadType | null;
+  count: number;
+}
+
+interface Workload {
+  name: string;
+  type: WorkloadType;
+  namespace: string;
+  status: WorkloadStatus;
+  pods: string;
+  cpu: number;
+  memory: number;
+  cpuLabel: string;
+  memoryLabel: string;
+  age: string;
+  version: string;
+}
+
+@Component({
+  selector: 'app-kubernetes-workload',
+  standalone: true,
+  imports: [CommonModule, FormsModule, KubernetesTabHeaderComponent],
+  templateUrl: './kubernetes-workload.component.html',
+  styleUrls: ['./kubernetes-workload.component.css']
+})
+export class KubernetesWorkloadComponent implements OnInit {
+  // ---- Header ----
+  clusters: string[] = [];
+  selectedCluster = '';
+  timeRange = 'Last 30 minutes';
+  readonly timeRanges = K8S_TIME_RANGES;
+  loading = false;
+  loadError = false;
+  searchTerm = '';
+
+  // ---- Summary data (replace with API data) ----
+  totalWorkloads = 0;
+
+  stats: StatCard[] = [];
+
+  private readonly typeMeta: { label: string; type: WorkloadType; color: string }[] = [
+    { label: 'Deployments', type: 'Deployment', color: '#2f6df6' },
+    { label: 'StatefulSets', type: 'StatefulSet', color: '#1fb85b' },
+    { label: 'DaemonSets', type: 'DaemonSet', color: '#8b5cf6' },
+    { label: 'Jobs', type: 'Job', color: '#f7941d' },
+    { label: 'CronJobs', type: 'CronJob', color: '#ef3b3b' },
+    { label: 'ReplicaSets', type: 'ReplicaSet', color: '#cbd2df' }
+  ];
+  typeStats: TypeStat[] = this.typeMeta.map(t => ({ ...t, count: 0 }));
+
+  statusStats: StatusStat[] = [];
+
+  namespaces: NamespaceStat[] = [];
+
+  // ---- Donut ----
+  private readonly circumference = 2 * Math.PI * 51;
+  donutSegments = this.buildDonut();
+
+  // ---- Type tabs ----
+  tabs: TypeTab[] = [{ label: 'All Types', type: null, count: 0 }];
+  activeType: WorkloadType | null = null;
+
+  // ---- Table data (replace with API data) ----
+  private workloads: Workload[] = [];
+
+  // ---- Sorting / pagination state ----
+  sortDir: 'asc' | 'desc' | null = null;
+  readonly pageSizes = [10, 25, 50, 100];
+  pageSize = 10;
+  page = 1;
+
+  get itemsPerPage(): number {
+    return this.pageSize;
+  }
+  set itemsPerPage(val: number) {
+    this.pageSize = val;
+  }
+
+  get currentPage(): number {
+    return this.page;
+  }
+  set currentPage(val: number) {
+    this.page = val;
+  }
+
+  rows: Workload[] = [];
+  total = 0;
+
+  exportMenuOpen = false;
+
+  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
+
+  ngOnInit(): void {
+    this.api.clusters().subscribe(res => {
+      this.clusters = Object.keys(res ?? {});
+      this.route.queryParams.subscribe(params => {
+        this.selectedCluster = params['cluster'] || this.selectedCluster || this.clusters[0] || '';
+        this.load();
+      });
+    });
+  }
+
+  /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
+  load(): void {
+    if (!this.selectedCluster) return;
+    this.loading = true;
+    this.loadError = false;
+
+    this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
+      if (!c) { this.loadError = true; return; }
+      const total = num(c.totalWorkloads);
+      this.totalWorkloads = total;
+      this.stats = [
+        { label: 'Total Workloads', value: `${total}`, sub: 'Across all namespaces', tone: 'blue', icon: 'cube' },
+        { label: 'Healthy Workloads', value: `${num(c.healthyWorkloads)}`, sub: `${num(c.healthyPct)}% of total`, tone: 'green', icon: 'check' },
+        { label: 'Workloads with Issues', value: `${num(c.workloadsWithIssues)}`, sub: `${num(c.issuesPct)}% of total`, tone: 'orange', icon: 'alert', danger: true },
+        { label: 'Updating Workloads', value: `${num(c.updatingWorkloads)}`, sub: `${num(c.updatingPct)}% of total`, tone: 'purple', icon: 'refresh' },
+        { label: 'Total Pods', value: `${num(c.totalPods)}`, sub: `Running ${num(c.podsRunning)} | Pending ${num(c.podsPending)} | Failed ${num(c.podsFailed)}`, tone: 'blue', icon: 'database' }
+      ];
+      const byType = c.byType ?? {};
+      this.typeStats = this.typeMeta.map(t => ({ ...t, count: num(byType[t.type]) }));
+      this.tabs = [{ label: 'All Types', type: null, count: total },
+        ...this.typeStats.map(t => ({ label: t.label, type: t.type, count: t.count }))];
+      this.donutSegments = this.buildDonut();
+      this.statusStats = [
+        { label: 'Running', count: num(c.podsRunning), color: '#1fb85b' },
+        { label: 'Pending', count: num(c.podsPending), color: '#f7941d' },
+        { label: 'Failed', count: num(c.podsFailed), color: '#ef3b3b' },
+        { label: 'Updating', count: num(c.updatingWorkloads), color: '#8b5cf6' }
+      ];
+      const palette = ['#2f6df6', '#1fb85b', '#f7941d', '#8b5cf6', '#cbd2df'];
+      this.namespaces = (c.byNamespace ?? []).slice(0, 5)
+        .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
+    });
+
+    this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
+      this.loading = false;
+      if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
+      this.workloads = rows.map(r => ({
+        name: r.name,
+        type: r.type as WorkloadType,
+        namespace: r.namespace,
+        status: r.updating ? 'Updating' : r.status === 'Running' ? 'Healthy' : r.status === 'Scaled to 0' ? 'Completed' : 'Degraded',
+        pods: r.readyText ?? '-',
+        // API gives absolute usage (not %), so the bars stay empty and the raw value is shown
+        cpu: 0,
+        memory: 0,
+        cpuLabel: r.cpuMillicores == null ? '-' : `${r.cpuMillicores}m`,
+        memoryLabel: r.memoryBytes == null ? '-' : `${Math.round(r.memoryBytes / 1048576)} MiB`,
+        age: r.age ?? '-',
+        version: r.version ?? '-'
+      }));
+      this.page = 1;
+      this.applyFilters();
+    });
+  }
+
+  get totalPages(): number {
+    return Math.max(1, Math.ceil(this.total / (this.pageSize || 10)));
+  }
+
+  get rangeStart(): number {
+    const size = this.pageSize && this.pageSize > 0 ? this.pageSize : 10;
+    return this.total === 0 ? 0 : (this.page - 1) * size + 1;
+  }
+
+  get rangeEnd(): number {
+    const size = this.pageSize && this.pageSize > 0 ? this.pageSize : 10;
+    return Math.min(this.page * size, this.total);
+  }
+
+  get totalPagesArray(): (number | string)[] {
+    const visiblePages = 3;
+    let pages: (number | string)[] = [];
+    if (this.totalPages <= visiblePages + 2) {
+      pages = Array.from({ length: this.totalPages }, (_, i) => i + 1);
+    } else {
+      if (this.page <= visiblePages) {
+        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.totalPages];
+      } else if (this.page >= this.totalPages - visiblePages + 1) {
+        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.totalPages - visiblePages + i + 1)];
+      } else {
+        pages = [1, '...', this.page - 1, this.page, this.page + 1, '...', this.totalPages];
+      }
+    }
+    return pages;
+  }
+
+  onItemsPerPageChange(): void {
+    if (this.pageSize === null || this.pageSize === undefined || this.pageSize < 1) {
+      this.pageSize = 10;
+    }
+    this.page = 1;
+    this.applyFilters();
+  }
+
+  // ---- Handlers ----
+  onClusterChange(cluster: string): void {
+    this.selectedCluster = cluster;
+    this.load();
+  }
+
+  onSearch(value: string): void {
+    this.searchTerm = value;
+    this.page = 1;
+    this.applyFilters();
+  }
+
+  selectType(type: WorkloadType | null): void {
+    this.activeType = type;
+    this.page = 1;
+    this.applyFilters();
+  }
+
+  toggleSort(): void {
+    this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
+    this.applyFilters();
+  }
+
+  onPageSizeChange(value: string): void {
+    this.pageSize = +value;
+    this.page = 1;
+    this.applyFilters();
+  }
+
+  previousPage(): void {
+    if (this.page > 1) {
+      this.page--;
+      this.applyFilters();
+    }
+  }
+
+  nextPage(): void {
+    if (this.page < this.totalPages) {
+      this.page++;
+      this.applyFilters();
+    }
+  }
+
+  goToPage(page: any): void {
+    if (page !== '...') {
+      this.page = page;
+      this.applyFilters();
+    }
+  }
+
+  prevPage(): void {
+    this.previousPage();
+  }
+
+  onAddWorkload(): void {
+    // TODO: open the add-workload flow
+  }
+
+  goToNamespace(nsName: string): void {
+    this.router.navigate(['/namespace-details'], {
+      queryParams: {
+        namespace: nsName,
+        name: nsName,
+        cluster: this.selectedCluster
+      }
+    });
+  }
+
+  onViewDetails(workload: Workload): void {
+    this.router.navigate(['/workload-details'], {
+      queryParams: {
+        workload: workload.name,
+        name: workload.name,
+        type: workload.type,
+        namespace: workload.namespace,
+        cluster: this.selectedCluster,
+        status: workload.status,
+        pods: workload.pods,
+        age: workload.age
+      }
+    });
+  }
+
+  usageClass(value: number, base: 'cpu' | 'memory'): string {
+    return value >= 70 ? 'danger' : base;
+  }
+
+  trackByName(_: number, workload: Workload): string {
+    return workload.name;
+  }
+
+  statusFilter: string = 'All';
+  statusMenuOpen: boolean = false;
+  readonly statusOptions: string[] = ['All', 'Healthy', 'Degraded', 'Completed', 'Updating'];
+
+  typeMenuOpen: boolean = false;
+  readonly typeOptions: string[] = ['All', 'Deployment', 'StatefulSet', 'DaemonSet', 'Job', 'CronJob', 'ReplicaSet'];
+
+  toggleStatusMenu(): void {
+    this.statusMenuOpen = !this.statusMenuOpen;
+    if (this.statusMenuOpen) {
+      this.typeMenuOpen = false;
+    }
+  }
+
+  setStatusFilter(status: string): void {
+    this.statusFilter = status;
+    this.statusMenuOpen = false;
+    this.page = 1;
+    this.applyFilters();
+  }
+
+  toggleTypeMenu(): void {
+    this.typeMenuOpen = !this.typeMenuOpen;
+    if (this.typeMenuOpen) {
+      this.statusMenuOpen = false;
+    }
+  }
+
+  setTypeFilter(type: string): void {
+    this.typeMenuOpen = false;
+    this.selectType(type === 'All' ? null : (type as WorkloadType));
+  }
+
+  toggleExportMenu(): void {
+    this.exportMenuOpen = !this.exportMenuOpen;
+  }
+
+  exportWorkloads(format: 'xlsx' | 'csv'): void {
+    this.exportMenuOpen = false;
+    const fullDataset = this.getFilteredWorkloads();
+    const columns: ExportColumn<Workload>[] = [
+      { header: 'Workload Name', field: 'name' },
+      { header: 'Type', field: 'type' },
+      { header: 'Namespace', field: 'namespace' },
+      { header: 'Status', field: 'status' },
+      { header: 'Pods', field: 'pods' },
+      { header: 'CPU Usage (%)', field: 'cpu' },
+      { header: 'Memory Usage (%)', field: 'memory' },
+      { header: 'Age', field: 'age' },
+      { header: 'Version', field: 'version' }
+    ];
+
+    const fileName = `Workloads_${this.selectedCluster || 'cluster'}`;
+    if (format === 'xlsx') {
+      this.exportService.exportToExcel(fullDataset, columns, fileName);
+    } else {
+      this.exportService.exportToCsv(fullDataset, columns, fileName);
+    }
+  }
+
+  @HostListener('document:click', ['$event'])
+  onDocumentClick(event: MouseEvent): void {
+    const target = event.target as HTMLElement;
+    if (this.statusMenuOpen && !target.closest('.status-filter-wrap')) {
+      this.statusMenuOpen = false;
+    }
+    if (this.typeMenuOpen && !target.closest('.type-filter-wrap')) {
+      this.typeMenuOpen = false;
+    }
+    if (this.exportMenuOpen && !target.closest('.k8s-export-wrap')) {
+      this.exportMenuOpen = false;
+    }
+  }
+
+  // ---- Internals ----
+  getFilteredWorkloads(): Workload[] {
+    const term = this.searchTerm.trim().toLowerCase();
+
+    const filtered = this.workloads
+      .filter(w => !this.activeType || w.type === this.activeType)
+      .filter(w => this.statusFilter === 'All' || w.status === this.statusFilter)
+      .filter(w => !term || [w.name, w.namespace, w.type].some(v => v.toLowerCase().includes(term)));
+
+    if (this.sortDir) {
+      const dir = this.sortDir === 'asc' ? 1 : -1;
+      filtered.sort((a, b) => a.name.localeCompare(b.name) * dir);
+    }
+    return filtered;
+  }
+
+  private applyFilters(): void {
+    const filtered = this.getFilteredWorkloads();
+    this.total = filtered.length;
+
+    const start = (this.page - 1) * this.pageSize;
+    this.rows = filtered.slice(start, start + this.pageSize);
+  }
+
+  hoveredType: WorkloadType | null = null;
+
+  onSegmentHover(type: WorkloadType): void {
+    this.hoveredType = type;
+  }
+
+  onSegmentLeave(): void {
+    this.hoveredType = null;
+  }
+
+  get displayedCount(): number {
+    if (this.hoveredType) {
+      const stat = this.typeStats.find(t => t.type === this.hoveredType);
+      return stat ? stat.count : this.totalWorkloads;
+    }
+    return this.totalWorkloads;
+  }
+
+  get displayedLabel(): string {
+    if (this.hoveredType) {
+      const stat = this.typeStats.find(t => t.type === this.hoveredType);
+      return stat ? stat.label : 'Total';
+    }
+    return 'Total';
+  }
+
+  private buildDonut(): { color: string; dash: string; offset: number; type: WorkloadType; label: string; count: number }[] {
+    const gap = 2;
+    let travelled = 0;
+
+    return this.typeStats.map(t => {
+      const length = (t.count / this.totalWorkloads) * this.circumference;
+      const segment = {
+        color: t.color,
+        dash: `${Math.max(length - gap, 0)} ${this.circumference}`,
+        offset: -(travelled + gap / 2),
+        type: t.type,
+        label: t.label,
+        count: t.count
+      };
+      travelled += length;
+      return segment;
+    });
+  }
+}

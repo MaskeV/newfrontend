@@ -1,0 +1,371 @@
+<div class="app-shell">
+  <div class="body-wrap">
+    <main class="content">
+      <app-kubernetes-tab-header activeTab="cluster" [selectedCluster]="selectedCluster"></app-kubernetes-tab-header>
+
+      <div class="cluster-overview-toolbar">
+        <div>
+          <h1 class="page-title">{{ currentClusterInfo.name }}</h1>
+          <p class="page-subtitle">
+            {{ currentClusterInfo.provider }} · {{ currentClusterInfo.type }} · Kubernetes {{ currentClusterInfo.version }}
+          </p>
+        </div>
+        <label class="cluster-select-wrap">
+          <span>Cluster</span>
+          <select [ngModel]="selectedCluster" (ngModelChange)="onClusterChange($event)">
+            <option *ngFor="let cluster of clusters" [value]="cluster">{{ cluster }}</option>
+          </select>
+        </label>
+      </div>
+      <p *ngIf="loadError" role="alert">{{ loadError }}</p>
+
+      <section class="summary-grid" aria-label="Cluster summary" *ngIf="selectedCluster">
+        <article class="summary-card">
+          <div class="tile-top">
+            <div class="tile-info">
+              <span class="tile-title">Nodes</span>
+              <span class="tile-value">{{ clusterSummary.totalNodes }}</span>
+              <span class="tile-sub">Cluster capacity</span>
+            </div>
+            <span class="mini-pill green">{{ currentClusterInfo.status }}</span>
+          </div>
+          <div class="tile-bottom">
+            <div class="tile-dots">
+              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.totalNodes }} total</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="summary-card">
+          <div class="tile-top">
+            <div class="tile-info">
+              <span class="tile-title">Pods</span>
+              <span class="tile-value">{{ clusterSummary.totalPods }}</span>
+              <span class="tile-sub">Across all namespaces</span>
+            </div>
+          </div>
+          <div class="tile-bottom">
+            <div class="tile-dots">
+              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.podsRunning }} running</span>
+              <span class="dot-item"><span class="dot red"></span>{{ clusterSummary.podsFailed }} failed</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="summary-card">
+          <div class="tile-top">
+            <div class="tile-info">
+              <span class="tile-title">Deployments</span>
+              <span class="tile-value">{{ clusterSummary.deployments }}</span>
+              <span class="tile-sub">{{ clusterSummary.health }}</span>
+            </div>
+          </div>
+          <div class="tile-bottom">
+            <div class="tile-dots">
+              <span class="dot-item"><span class="dot green"></span>{{ clusterSummary.deploymentsHealthy }} healthy</span>
+              <span class="dot-item"><span class="dot red"></span>{{ clusterSummary.deploymentsUnhealthy }} issues</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="summary-card">
+          <div class="tile-top">
+            <div class="tile-info">
+              <span class="tile-title">Namespaces</span>
+              <span class="tile-value">{{ clusterSummary.namespaces }}</span>
+              <span class="tile-sub">In this cluster</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="summary-card">
+          <div class="tile-top">
+            <div class="tile-info">
+              <span class="tile-title">Services</span>
+              <span class="tile-value">{{ clusterSummary.services }}</span>
+              <span class="tile-sub">Cluster services</span>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section class="row row-trends" aria-label="Cluster utilization">
+        <article class="panel" *ngFor="let chart of trendCharts">
+          <header class="panel-header">
+            <h2 class="panel-title">{{ chart.title }}</h2>
+            <span class="info-wrap" (mouseenter)="placeTip($event)">
+              <svg class="info-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                aria-label="Chart information">
+                <circle cx="12" cy="12" r="10"></circle>
+                <path d="M12 11v5M12 8h.01"></path>
+              </svg>
+              <span class="tile-tip">
+                <b>{{ chart.tipTitle }}</b>
+                <p>{{ chart.infoText }}</p>
+              </span>
+            </span>
+          </header>
+
+          <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, chart)"
+            (mouseleave)="onChartMouseLeave(chart)">
+            <div *ngIf="chart.hovered" class="chart-tooltip-box" [class.flip]="chart.flip"
+              [style.left.%]="chart.tooltipPct">
+              <div class="ct-head">
+                <span class="ct-title">{{ chart.tipTitle }}</span>
+                <span class="ct-time">{{ chart.hoverTime }}</span>
+              </div>
+              <div class="ct-big" [style.color]="chart.color" *ngIf="chart.hoverBig">{{ chart.hoverBig }}</div>
+              <div class="ct-row" *ngFor="let row of chart.hoverRows">
+                <span>{{ row.label }}</span>
+                <b>{{ row.value }}</b>
+              </div>
+              <p class="ct-note">{{ chart.hoverNote }}</p>
+            </div>
+
+            <svg class="trend-svg" [attr.viewBox]="'0 0 ' + chart.vbW + ' ' + chart.vbH"
+              preserveAspectRatio="none">
+              <g *ngFor="let tick of chart.yTicks">
+                <line class="grid-line" [attr.x1]="chart.plot.l" [attr.x2]="chart.plot.r"
+                  [attr.y1]="tick.y" [attr.y2]="tick.y"></line>
+                <text class="axis-text" [attr.x]="chart.plot.l - 8" [attr.y]="tick.y + 4"
+                  text-anchor="end">{{ tick.label }}</text>
+              </g>
+              <path class="chart-area" [attr.d]="chart.area" [attr.fill]="chart.color" fill-opacity="0.12"></path>
+              <path class="chart-line" [attr.d]="chart.line" fill="none" [attr.stroke]="chart.color"
+                stroke-width="2.5"></path>
+              <line *ngIf="chart.hovered" class="chart-guide-line" [attr.x1]="chart.hoverX"
+                [attr.x2]="chart.hoverX" [attr.y1]="chart.plot.t" [attr.y2]="chart.plot.b"
+                stroke="#94a3b8" stroke-dasharray="4 3"></line>
+              <circle *ngIf="chart.hovered" class="trend-active-dot" [attr.cx]="chart.hoverX"
+                [attr.cy]="chart.hoverY" r="4" [attr.fill]="chart.color"></circle>
+              <g *ngFor="let tick of chart.xTicks">
+                <text class="axis-text" [attr.x]="tick.x" [attr.y]="chart.labelY"
+                  text-anchor="middle">{{ tick.label }}</text>
+              </g>
+            </svg>
+          </div>
+        </article>
+      </section>
+
+      <section class="row row-consumers" aria-label="Top resource consumers">
+        <article class="panel" *ngFor="let consumer of consumers">
+          <header class="panel-header">
+            <h2 class="panel-title">{{ consumer.title }}</h2>
+            <span class="tile-sub">{{ consumer.usageHeader }}</span>
+          </header>
+          <div class="table-scroll-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Workload</th>
+                  <th>Namespace</th>
+                  <th>{{ consumer.unit }}</th>
+                  <th>Share</th>
+                  <th>Requests</th>
+                  <th>Limits</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let item of consumer.items">
+                  <td class="strong">{{ item.name }}</td>
+                  <td>{{ item.namespace }}</td>
+                  <td>{{ item.value }}</td>
+                  <td>
+                    <div class="pct-cell">
+                      <span class="pct-text">{{ item.pct }}%</span>
+                      <div class="bar-track">
+                        <div class="bar-fill" [style.width.%]="item.bar" [style.background]="consumer.color"></div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>{{ item.request }}</td>
+                  <td>{{ item.limit }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <section class="row row-bottom" aria-label="Namespace and node details">
+        <article class="panel">
+          <header class="panel-header">
+            <h2 class="panel-title">Top namespaces</h2>
+            <div class="seg" role="tablist" aria-label="Namespace metric">
+              <button *ngFor="let tab of nsTabs" type="button" [class.active]="activeNsTab === tab"
+                (click)="activeNsTab = tab">{{ tab }}</button>
+            </div>
+          </header>
+          <p class="tile-sub">{{ nsMeta.note }}</p>
+          <table class="data-table">
+            <thead>
+              <tr><th>Namespace</th><th>{{ nsMeta.usageLabel }}</th><th>{{ nsMeta.shareLabel }}</th></tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let row of nsRows">
+                <td class="strong link" (click)="goToNamespace(row.name)">{{ row.name }}</td>
+                <td>{{ row.value }}</td>
+                <td>
+                  <div class="pct-cell">
+                    <span class="pct-text">{{ row.percent }}%</span>
+                    <div class="bar-track">
+                      <div class="bar-fill" [style.width.%]="row.percent" style="background:#3b82f6"></div>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p class="tile-sub">{{ nsMeta.totalLabel }}: {{ nsMeta.total }}</p>
+        </article>
+
+        <article class="panel">
+          <header class="panel-header">
+            <h2 class="panel-title">Pods per node</h2>
+            <a class="view-all" (click)="goToNodes()">View nodes</a>
+          </header>
+          <div class="table-scroll-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Node</th><th>Status</th><th>Pods</th><th>CPU</th><th>Memory</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let node of podsPerNode">
+                  <td class="strong link" (click)="goToNodes(node.name)">{{ node.name }}</td>
+                  <td><span class="mini-pill green">{{ node.status }}</span></td>
+                  <td>
+                    <div class="node-bar">
+                      <span>{{ node.pods }}/{{ node.podsCapacity }}</span>
+                      <div class="bar-track"><div class="bar-fill" [style.width.%]="podPct(node)"
+                        style="background:#3b82f6"></div></div>
+                    </div>
+                  </td>
+                  <td>{{ node.cpuUsed }}/{{ node.cpuCap }} cores</td>
+                  <td>{{ node.memUsed }}/{{ node.memCap }} GiB</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="panel restarts-panel">
+          <header class="panel-header">
+            <h2 class="panel-title">{{ restartsChart.title }}</h2>
+          </header>
+          <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, restartsChart)"
+            (mouseleave)="onChartMouseLeave(restartsChart)">
+            <div *ngIf="restartsChart.hovered" class="chart-tooltip-box" [class.flip]="restartsChart.flip"
+              [style.left.%]="restartsChart.tooltipPct">
+              <div class="ct-head">
+                <span class="ct-title">{{ restartsChart.tipTitle }}</span>
+                <span class="ct-time">{{ restartsChart.hoverTime }}</span>
+              </div>
+              <div class="ct-row" *ngFor="let row of restartsChart.hoverRows">
+                <span>{{ row.label }}</span><b>{{ row.value }}</b>
+              </div>
+              <p class="ct-note">{{ restartsChart.hoverNote }}</p>
+            </div>
+            <svg class="trend-svg" [attr.viewBox]="'0 0 ' + restartsChart.vbW + ' ' + restartsChart.vbH"
+              preserveAspectRatio="none">
+              <g *ngFor="let tick of restartsChart.yTicks">
+                <line class="grid-line" [attr.x1]="restartsChart.plot.l" [attr.x2]="restartsChart.plot.r"
+                  [attr.y1]="tick.y" [attr.y2]="tick.y"></line>
+                <text class="axis-text" [attr.x]="restartsChart.plot.l - 6" [attr.y]="tick.y + 4"
+                  text-anchor="end">{{ tick.label }}</text>
+              </g>
+              <path class="chart-area" [attr.d]="restartsChart.area" [attr.fill]="restartsChart.color"
+                fill-opacity="0.12"></path>
+              <path class="chart-line" [attr.d]="restartsChart.line" fill="none"
+                [attr.stroke]="restartsChart.color" stroke-width="2.5"></path>
+              <line *ngIf="restartsChart.hovered" class="chart-guide-line" [attr.x1]="restartsChart.hoverX"
+                [attr.x2]="restartsChart.hoverX" [attr.y1]="restartsChart.plot.t"
+                [attr.y2]="restartsChart.plot.b" stroke="#94a3b8" stroke-dasharray="4 3"></line>
+              <circle *ngIf="restartsChart.hovered" class="trend-active-dot" [attr.cx]="restartsChart.hoverX"
+                [attr.cy]="restartsChart.hoverY" r="4" [attr.fill]="restartsChart.color"></circle>
+              <g *ngFor="let tick of restartsChart.xTicks">
+                <text class="axis-text" [attr.x]="tick.x" [attr.y]="restartsChart.labelY"
+                  text-anchor="middle">{{ tick.label }}</text>
+              </g>
+            </svg>
+          </div>
+        </article>
+      </section>
+
+      <section class="row row-events">
+        <article class="panel events-panel">
+          <header class="panel-header">
+            <h2 class="panel-title">Cluster events</h2>
+            <div class="events-header-actions">
+              <label class="k8s-table-search">
+                <span class="sr-only">Search events</span>
+                <input type="search" placeholder="Search events..." [(ngModel)]="evSearch"
+                  (ngModelChange)="evPage = 1">
+              </label>
+              <label class="ev-filter-wrap">
+                <span class="sr-only">Filter events by type</span>
+                <select class="ev-type-select" [(ngModel)]="evTypeFilter" (ngModelChange)="evPage = 1">
+                  <option>All</option>
+                  <option>Normal</option>
+                  <option>Warning</option>
+                </select>
+              </label>
+              <div class="k8s-export-wrap">
+                <button type="button" class="view-all" (click)="toggleExportMenu(); $event.stopPropagation()">
+                  Export
+                </button>
+                <div class="k8s-export-menu" *ngIf="exportMenuOpen" (click)="$event.stopPropagation()">
+                  <button type="button" (click)="exportEvents('xlsx')">Download Excel</button>
+                  <button type="button" (click)="exportEvents('csv')">Download CSV</button>
+                </div>
+              </div>
+            </div>
+          </header>
+
+          <div class="table-scroll-wrap">
+            <table class="data-table events-table">
+              <thead>
+                <tr><th>Time</th><th>Type</th><th>Reason</th><th>Object</th><th>Namespace</th><th>Message</th></tr>
+              </thead>
+              <tbody>
+                <tr *ngFor="let event of pagedEvents">
+                  <td class="nowrap">{{ event.time }}</td>
+                  <td><span class="mini-pill" [class.warn]="event.type === 'Warning'"
+                    [class.green]="event.type === 'Normal'">{{ event.type }}</span></td>
+                  <td class="reason-tag">{{ event.reason }}</td>
+                  <td class="object-text">{{ event.object }}</td>
+                  <td>{{ event.namespace }}</td>
+                  <td class="msg-cell">{{ event.message }}</td>
+                </tr>
+                <tr *ngIf="pagedEvents.length === 0">
+                  <td class="empty-events" colspan="6">No events match the current filters.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <footer class="mrum-pagination-container">
+            <span class="mrum-showing-text">
+              Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
+            </span>
+            <div class="mrum-pagination-controls">
+              <label class="mrum-per-page">
+                <input type="number" min="1" [ngModel]="evItemsPerPage"
+                  (ngModelChange)="evItemsPerPage = $event; onEvItemsPerPageChange()">
+                <span>per page</span>
+              </label>
+              <div class="mrum-pager">
+                <button type="button" class="mrum-pager-btn" (click)="previousEvPage()"
+                  [disabled]="evPage === 1" aria-label="Previous page">‹</button>
+                <button type="button" class="mrum-pager-btn" *ngFor="let page of evTotalPagesArray"
+                  [class.active]="evPage === page" [disabled]="page === '...'"
+                  (click)="goToEvPage(page)">{{ page }}</button>
+                <button type="button" class="mrum-pager-btn" (click)="nextEvPage()"
+                  [disabled]="evPage === evTotalPages" aria-label="Next page">›</button>
+              </div>
+            </div>
+          </footer>
+        </article>
+      </section>
+    </main>
+  </div>
+</div>
