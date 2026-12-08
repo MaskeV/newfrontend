@@ -162,8 +162,8 @@ export class PodDetailsComponent implements OnInit {
       };
       this.memBreakdown = this.breakdown(memUsed, memRef, formatBytes);
       this.memBreakdownCenter = {
-        value: memUsed === null ? '-' : formatBytes(memUsed),
-        unit: '',
+        value: memUsed === null ? '-' : formatBytes(memUsed).split(' ')[0],
+        unit: memUsed === null ? '' : formatBytes(memUsed).split(' ')[1],
         pct: memUsed !== null && memRef ? `(${round(memUsed / memRef.value * 100)}%)` : ''
       };
 
