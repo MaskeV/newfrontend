@@ -266,6 +266,8 @@
               </div>
             </div>
 
+            <p class="chart-empty" *ngIf="chartLoaded && !hasCpuData">No usage samples returned for this time range.</p>
+
             <!-- SVG Chart Area (Interactive Hover) -->
             <div class="svg-chart-wrapper" (mousemove)="onChartMouseMove($event, 'cpu')"
               (mouseleave)="onChartMouseLeave()">
@@ -282,12 +284,12 @@
                 <div class="tooltip-row">
                   <span class="tooltip-dot bg-purple"></span>
                   <span class="tooltip-metric">CPU requests (% of allocatable)</span>
-                  <span class="tooltip-value">{{ cpuRequestsPctVal }} %</span>
+                  <span class="tooltip-value">{{ cpuRequestsPctVal === null ? '-' : (cpuRequestsPctVal | number:'1.0-1') + ' %' }}</span>
                 </div>
                 <div class="tooltip-row">
                   <span class="tooltip-dot bg-blue"></span>
                   <span class="tooltip-metric">CPU limits (% of allocatable)</span>
-                  <span class="tooltip-value">{{ cpuLimitsPct }} %</span>
+                  <span class="tooltip-value">{{ cpuLimitsPct === null ? '-' : (cpuLimitsPct | number:'1.0-1') + ' %' }}</span>
                 </div>
               </div>
 
@@ -307,17 +309,17 @@
                 <line x1="52" y1="145" x2="525" y2="145" stroke="#e2e8f0" stroke-width="1" />
 
                 <!-- Y Axis Labels -->
-                <text x="44" y="24" text-anchor="end" class="chart-axis-label">360 %</text>
-                <text x="44" y="65" text-anchor="end" class="chart-axis-label">240 %</text>
-                <text x="44" y="107" text-anchor="end" class="chart-axis-label">120 %</text>
-                <text x="44" y="148" text-anchor="end" class="chart-axis-label">0 %</text>
+                <text x="44" y="24" text-anchor="end" class="chart-axis-label">{{ cpuTicks[3] }} %</text>
+                <text x="44" y="65" text-anchor="end" class="chart-axis-label">{{ cpuTicks[2] }} %</text>
+                <text x="44" y="107" text-anchor="end" class="chart-axis-label">{{ cpuTicks[1] }} %</text>
+                <text x="44" y="148" text-anchor="end" class="chart-axis-label">{{ cpuTicks[0] }} %</text>
 
                 <!-- CPU Limits Reference Line (Dashed Blue at 309%) -->
-                <line x1="52" [attr.y1]="cpuLimitsY" x2="525" [attr.y2]="cpuLimitsY" stroke="#3b82f6"
+                <line *ngIf="cpuLimitsY !== null" x1="52" [attr.y1]="cpuLimitsY" x2="525" [attr.y2]="cpuLimitsY" stroke="#3b82f6"
                   stroke-dasharray="6 4" stroke-width="1.6" />
 
                 <!-- CPU Requests Reference Line (Dashed Purple at 87.7%) -->
-                <line x1="52" [attr.y1]="cpuRequestsY" x2="525" [attr.y2]="cpuRequestsY" stroke="#a855f7"
+                <line *ngIf="cpuRequestsY !== null" x1="52" [attr.y1]="cpuRequestsY" x2="525" [attr.y2]="cpuRequestsY" stroke="#a855f7"
                   stroke-dasharray="6 4" stroke-width="1.6" />
 
                 <!-- Area fill under curve -->
@@ -332,10 +334,10 @@
                   stroke-dasharray="4 3" stroke-width="1.5" />
 
                 <!-- Active points on vertical line (Animated: only on hover) -->
-                <circle *ngIf="cpuHovered" class="chart-active-dot" [class.visible]="cpuHovered"
+                <circle *ngIf="cpuHovered && cpuLimitsY !== null" class="chart-active-dot" [class.visible]="cpuHovered"
                   [attr.cx]="cpuHoverCursorX" [attr.cy]="cpuLimitsY" r="4.5" fill="#3b82f6" stroke="#ffffff"
                   stroke-width="1.5" />
-                <circle *ngIf="cpuHovered" class="chart-active-dot" [class.visible]="cpuHovered"
+                <circle *ngIf="cpuHovered && cpuRequestsY !== null" class="chart-active-dot" [class.visible]="cpuHovered"
                   [attr.cx]="cpuHoverCursorX" [attr.cy]="cpuRequestsY" r="4.5" fill="#a855f7" stroke="#ffffff"
                   stroke-width="1.5" />
                 <circle *ngIf="cpuHovered" class="chart-active-dot pulse-dot" [class.visible]="cpuHovered"
@@ -381,6 +383,8 @@
               </div>
             </div>
 
+            <p class="chart-empty" *ngIf="chartLoaded && !hasMemData">No usage samples returned for this time range.</p>
+
             <!-- SVG Chart Area (Interactive Hover) -->
             <div class="svg-chart-wrapper" (mousemove)="onChartMouseMove($event, 'mem')"
               (mouseleave)="onChartMouseLeave()">
@@ -397,12 +401,12 @@
                 <div class="tooltip-row">
                   <span class="tooltip-dot bg-purple"></span>
                   <span class="tooltip-metric">Memory requests (% of allocatable)</span>
-                  <span class="tooltip-value">{{ memRequestsPctVal }} %</span>
+                  <span class="tooltip-value">{{ memRequestsPctVal === null ? '-' : (memRequestsPctVal | number:'1.0-1') + ' %' }}</span>
                 </div>
                 <div class="tooltip-row">
                   <span class="tooltip-dot bg-blue"></span>
                   <span class="tooltip-metric">Memory limits (% of allocatable)</span>
-                  <span class="tooltip-value">{{ memLimitsPct }} %</span>
+                  <span class="tooltip-value">{{ memLimitsPct === null ? '-' : (memLimitsPct | number:'1.0-1') + ' %' }}</span>
                 </div>
               </div>
 
@@ -422,17 +426,17 @@
                 <line x1="52" y1="145" x2="525" y2="145" stroke="#e2e8f0" stroke-width="1" />
 
                 <!-- Y Axis Labels -->
-                <text x="44" y="24" text-anchor="end" class="chart-axis-label">180 %</text>
-                <text x="44" y="65" text-anchor="end" class="chart-axis-label">120 %</text>
-                <text x="44" y="107" text-anchor="end" class="chart-axis-label">60 %</text>
-                <text x="44" y="148" text-anchor="end" class="chart-axis-label">0 %</text>
+                <text x="44" y="24" text-anchor="end" class="chart-axis-label">{{ memTicks[3] }} %</text>
+                <text x="44" y="65" text-anchor="end" class="chart-axis-label">{{ memTicks[2] }} %</text>
+                <text x="44" y="107" text-anchor="end" class="chart-axis-label">{{ memTicks[1] }} %</text>
+                <text x="44" y="148" text-anchor="end" class="chart-axis-label">{{ memTicks[0] }} %</text>
 
                 <!-- Memory Limits Reference Line (Dashed Blue at 162.3%) -->
-                <line x1="52" [attr.y1]="memLimitsY" x2="525" [attr.y2]="memLimitsY" stroke="#3b82f6"
+                <line *ngIf="memLimitsY !== null" x1="52" [attr.y1]="memLimitsY" x2="525" [attr.y2]="memLimitsY" stroke="#3b82f6"
                   stroke-dasharray="6 4" stroke-width="1.6" />
 
                 <!-- Memory Requests Reference Line (Dashed Purple at 71.6%) -->
-                <line x1="52" [attr.y1]="memRequestsY" x2="525" [attr.y2]="memRequestsY" stroke="#a855f7"
+                <line *ngIf="memRequestsY !== null" x1="52" [attr.y1]="memRequestsY" x2="525" [attr.y2]="memRequestsY" stroke="#a855f7"
                   stroke-dasharray="6 4" stroke-width="1.6" />
 
                 <!-- Area fill under curve -->
@@ -447,10 +451,10 @@
                   stroke-dasharray="4 3" stroke-width="1.5" />
 
                 <!-- Active points on vertical line (Animated: only on hover) -->
-                <circle *ngIf="memHovered" class="chart-active-dot" [class.visible]="memHovered"
+                <circle *ngIf="memHovered && memLimitsY !== null" class="chart-active-dot" [class.visible]="memHovered"
                   [attr.cx]="memHoverCursorX" [attr.cy]="memLimitsY" r="4.5" fill="#3b82f6" stroke="#ffffff"
                   stroke-width="1.5" />
-                <circle *ngIf="memHovered" class="chart-active-dot" [class.visible]="memHovered"
+                <circle *ngIf="memHovered && memRequestsY !== null" class="chart-active-dot" [class.visible]="memHovered"
                   [attr.cx]="memHoverCursorX" [attr.cy]="memRequestsY" r="4.5" fill="#a855f7" stroke="#ffffff"
                   stroke-width="1.5" />
                 <circle *ngIf="memHovered" class="chart-active-dot pulse-green" [class.visible]="memHovered"

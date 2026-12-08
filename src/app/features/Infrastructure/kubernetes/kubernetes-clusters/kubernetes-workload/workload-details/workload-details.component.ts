@@ -1316,7 +1316,9 @@ export class WorkloadDetailsComponent implements OnInit {
   }
 
   onServiceClick(serviceName: string): void {
-    this.router.navigate(['/service-details'], { queryParams: { service: serviceName, name: serviceName } });
+    this.router.navigate(['/service-details'], {
+      queryParams: { service: serviceName, name: serviceName, namespace: this.workload.namespace, cluster: this.cluster }
+    });
   }
 
   onPodClick(podName: string): void {

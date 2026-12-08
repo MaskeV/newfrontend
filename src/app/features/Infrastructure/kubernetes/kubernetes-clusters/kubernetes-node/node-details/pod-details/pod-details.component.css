@@ -729,7 +729,8 @@ button, input, select, textarea {
     color: #A2ACC2;
     margin-top: -134px;
     height: 130px;
-    width: 32px;
+    width: max-content;
+    white-space: nowrap;
     pointer-events: none;
 }
 

@@ -7,7 +7,7 @@
             <a class="crumb-link" (click)="onBreadcrumbClick(crumb)">{{ crumb }}</a>
             <span class="crumb-sep">&rsaquo;</span>
         </ng-container>
-        <span class="crumb-current">{{ currentPage }}</span>
+        <span class="crumb-current">{{ serviceName }}</span>
     </div>
 
     <!-- Header card -->
@@ -33,6 +33,9 @@
             </div>
         </div>
     </div>
+
+    <p class="chart-empty" *ngIf="loading" role="status">Loading service data…</p>
+    <p class="chart-empty" *ngIf="unavailableSections.length" role="status">Data unavailable for: {{ unavailableSections.join(', ') }}.</p>
 
     <!-- Stat cards (Strictly in one line as in image) -->
     <div class="stat-grid">
@@ -93,217 +96,52 @@
                 <h2>Resource analysis</h2>
                 <div class="section-subtitle">Service traffic and connection metrics over time.</div>
             </div>
-            <div class="section-controls">
-                <span class="view-as-label">View as</span>
-                <button class="dropdown-btn">{{ viewAsOption }} <span class="chevron">&#9662;</span></button>
-                <button class="dropdown-btn">{{ aggregationOption }} <span class="chevron">&#9662;</span></button>
-            </div>
+
         </div>
 
         <div class="charts-row">
-            <!-- Network traffic chart -->
-            <div class="chart-box net-box">
+            <div class="chart-box" *ngFor="let chart of charts">
                 <div class="chart-box-header">
-                    <span class="chart-dot-icon" style="background:#e6effe;">&#9673;</span>
-                    <span class="chart-title">Network traffic (Mbps)</span>
+                    <span class="chart-dot-icon" [style.background]="chart.tint">&#9673;</span>
+                    <span class="chart-title">{{ chart.title }}</span>
                 </div>
 
-                <div class="chart-main-grid">
+                <p class="chart-empty" *ngIf="!chart.lines.length">{{ chart.emptyText }}</p>
+
+                <div class="chart-main-grid" *ngIf="chart.lines.length">
                     <div class="chart-y-axis">
-                        <span>300 Mbps</span>
-                        <span>200 Mbps</span>
-                        <span>100 Mbps</span>
-                        <span>0 Mbps</span>
+                        <span *ngFor="let t of chart.yTicks">{{ t }}</span>
                     </div>
 
-                    <div class="chart-svg-wrap" (mousemove)="onNetworkMouseMove($event)"
-                        (mouseleave)="onNetworkMouseLeave()">
-
-                        <!-- Tooltip Box (Animated: only on hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="networkHover.hovered"
-                            [style.left.%]="networkHover.tooltipLeft" *ngIf="networkHover.hovered">
-                            <div class="tooltip-time-header">{{ networkHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background:#ffa64d;"></span>
-                                <span class="tooltip-metric">Incoming (Mbps)</span>
-                                <span class="tooltip-value">{{ networkHover.incomingVal }} Mbps</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background:#4a8df6;"></span>
-                                <span class="tooltip-metric">Outgoing (Mbps)</span>
-                                <span class="tooltip-value">{{ networkHover.outgoingVal }} Mbps</span>
+                    <div class="chart-svg-wrap" (mousemove)="onChartMouseMove($event, chart)" (mouseleave)="chart.hover = null">
+                        <div class="chart-tooltip-box visible" *ngIf="chart.hover" [style.left.%]="chart.hover.left">
+                            <div class="tooltip-time-header">{{ chart.hover.time }}</div>
+                            <div class="tooltip-row" *ngFor="let line of chart.lines">
+                                <span class="tooltip-dot" [style.background]="line.color"></span>
+                                <span class="tooltip-metric">{{ line.name }}</span>
+                                <span class="tooltip-value">{{ valueAt(line, chart.hover.index) }} {{ chart.unit }}</span>
                             </div>
                         </div>
 
                         <svg class="chart-svg" viewBox="0 0 420 150" preserveAspectRatio="none">
-                            <line *ngFor="let y of [0, 50, 100, 150]" x1="0" [attr.y1]="y" x2="420" [attr.y2]="y"
-                                class="grid-line" />
-                            <polygon
-                                points="0,150 30,140 60,145 90,130 120,138 150,120 180,132 210,110 240,125 270,105 300,118 330,100 360,115 390,98 420,108 420,150 0,150"
-                                fill="rgba(255,166,77,0.15)" />
-                            <polyline
-                                points="0,150 30,140 60,145 90,130 120,138 150,120 180,132 210,110 240,125 270,105 300,118 330,100 360,115 390,98 420,108"
-                                fill="none" stroke="#ffa64d" stroke-width="2" />
-                            <polygon
-                                points="0,60 30,70 60,55 90,72 120,58 150,68 180,50 210,65 240,48 270,62 300,45 330,60 360,42 390,58 420,40 420,150 0,150"
-                                fill="rgba(74,141,246,0.12)" />
-                            <polyline
-                                points="0,60 30,70 60,55 90,72 120,58 150,68 180,50 210,65 240,48 270,62 300,45 330,60 360,42 390,58 420,40"
-                                fill="none" stroke="#4a8df6" stroke-width="2" />
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="networkHover.hovered" class="chart-guide-line" [attr.x1]="networkHover.cursorX"
-                                y1="0" [attr.x2]="networkHover.cursorX" y2="150" stroke="#4a8df6" stroke-dasharray="4 3"
-                                stroke-width="1.5" />
-
-                            <!-- Active points on vertical line (Animated: only on hover) -->
-                            <ng-container *ngIf="networkHover.hovered">
-                                <circle class="chart-active-dot" [attr.cx]="networkHover.cursorX"
-                                    [attr.cy]="networkHover.outgoingY" r="4.5" fill="#4a8df6" stroke="#ffffff"
-                                    stroke-width="1.5" />
-                                <circle class="chart-active-dot pulse-dot" [attr.cx]="networkHover.cursorX"
-                                    [attr.cy]="networkHover.incomingY" r="5" fill="#ffa64d" stroke="#ffffff"
-                                    stroke-width="2" />
+                            <line *ngFor="let y of [0, 50, 100, 150]" x1="0" [attr.y1]="y" x2="420" [attr.y2]="y" class="grid-line" />
+                            <ng-container *ngFor="let line of chart.lines">
+                                <polygon [attr.points]="line.area" [attr.fill]="line.color" fill-opacity="0.14" />
+                                <polyline [attr.points]="line.points" fill="none" [attr.stroke]="line.color" stroke-width="2" />
                             </ng-container>
+                            <line *ngIf="chart.hover" class="chart-guide-line" [attr.x1]="chart.hover.x" y1="0"
+                                [attr.x2]="chart.hover.x" y2="150" stroke="#4a8df6" stroke-dasharray="4 3" stroke-width="1.5" />
                         </svg>
                     </div>
 
                     <div class="chart-x-axis">
-                        <span *ngFor="let t of timeLabels">{{ t }}</span>
+                        <span *ngFor="let t of chart.xLabels">{{ t }}</span>
                     </div>
 
                     <div class="chart-legend">
-                        <span class="legend-item"><span class="legend-swatch"
-                                style="background:#ffa64d;"></span>Incoming
-                            (Mbps)</span>
-                        <span class="legend-item"><span class="legend-swatch"
-                                style="background:#4a8df6;"></span>Outgoing
-                            (Mbps)</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Connections chart -->
-            <div class="chart-box conn-box">
-                <div class="chart-box-header">
-                    <span class="chart-dot-icon" style="background:#f0e9fb;">&#9673;</span>
-                    <span class="chart-title">Connections</span>
-                </div>
-
-                <div class="chart-main-grid">
-                    <div class="chart-y-axis">
-                        <span>300</span>
-                        <span>200</span>
-                        <span>100</span>
-                        <span>0</span>
-                    </div>
-
-                    <div class="chart-svg-wrap" (mousemove)="onConnectionsMouseMove($event)"
-                        (mouseleave)="onConnectionsMouseLeave()">
-
-                        <!-- Tooltip Box (Animated: only on hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="connectionsHover.hovered"
-                            [style.left.%]="connectionsHover.tooltipLeft" *ngIf="connectionsHover.hovered">
-                            <div class="tooltip-time-header">{{ connectionsHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background:#9b6be0;"></span>
-                                <span class="tooltip-metric">Active connections</span>
-                                <span class="tooltip-value">{{ connectionsHover.val }}</span>
-                            </div>
-                        </div>
-
-                        <svg class="chart-svg" viewBox="0 0 420 150" preserveAspectRatio="none">
-                            <line *ngFor="let y of [0, 50, 100, 150]" x1="0" [attr.y1]="y" x2="420" [attr.y2]="y"
-                                class="grid-line" />
-                            <polygon
-                                points="0,85 30,90 60,80 90,88 120,78 150,86 180,76 210,84 240,74 270,82 300,72 330,80 360,70 390,78 420,72 420,150 0,150"
-                                fill="rgba(155,107,224,0.18)" />
-                            <polyline
-                                points="0,85 30,90 60,80 90,88 120,78 150,86 180,76 210,84 240,74 270,82 300,72 330,80 360,70 390,78 420,72"
-                                fill="none" stroke="#9b6be0" stroke-width="2" />
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="connectionsHover.hovered" class="chart-guide-line"
-                                [attr.x1]="connectionsHover.cursorX" y1="0" [attr.x2]="connectionsHover.cursorX"
-                                y2="150" stroke="#9b6be0" stroke-dasharray="4 3" stroke-width="1.5" />
-
-                            <!-- Active point on vertical line (Animated: only on hover) -->
-                            <circle *ngIf="connectionsHover.hovered" class="chart-active-dot pulse-dot"
-                                [attr.cx]="connectionsHover.cursorX" [attr.cy]="connectionsHover.y" r="5" fill="#9b6be0"
-                                stroke="#ffffff" stroke-width="2" />
-                        </svg>
-                    </div>
-
-                    <div class="chart-x-axis">
-                        <span *ngFor="let t of timeLabels">{{ t }}</span>
-                    </div>
-
-                    <div class="chart-legend">
-                        <span class="legend-item"><span class="legend-swatch" style="background:#9b6be0;"></span>Active
-                            connections</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Request rate chart -->
-            <div class="chart-box req-box">
-                <div class="chart-box-header">
-                    <span class="chart-dot-icon" style="background:#dff3fb;">&#9673;</span>
-                    <span class="chart-title">Request rate (per second)</span>
-                </div>
-
-                <div class="chart-main-grid">
-                    <div class="chart-y-axis">
-                        <span>120</span>
-                        <span>80</span>
-                        <span>40</span>
-                        <span>0</span>
-                    </div>
-
-                    <div class="chart-svg-wrap" (mousemove)="onRequestsMouseMove($event)"
-                        (mouseleave)="onRequestsMouseLeave()">
-
-                        <!-- Tooltip Box (Animated: only on hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="requestsHover.hovered"
-                            [style.left.%]="requestsHover.tooltipLeft" *ngIf="requestsHover.hovered">
-                            <div class="tooltip-time-header">{{ requestsHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background:#3bb7e0;"></span>
-                                <span class="tooltip-metric">Requests per second</span>
-                                <span class="tooltip-value">{{ requestsHover.val }} req/s</span>
-                            </div>
-                        </div>
-
-                        <svg class="chart-svg" viewBox="0 0 420 150" preserveAspectRatio="none">
-                            <line *ngFor="let y of [0, 50, 100, 150]" x1="0" [attr.y1]="y" x2="420" [attr.y2]="y"
-                                class="grid-line" />
-                            <polygon
-                                points="0,120 30,110 60,118 90,105 120,115 150,100 180,112 210,95 240,108 270,92 300,105 330,90 360,102 390,88 420,98 420,150 0,150"
-                                fill="rgba(59,183,224,0.15)" />
-                            <polyline
-                                points="0,120 30,110 60,118 90,105 120,115 150,100 180,112 210,95 240,108 270,92 300,105 330,90 360,102 390,88 420,98"
-                                fill="none" stroke="#3bb7e0" stroke-width="2" />
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="requestsHover.hovered" class="chart-guide-line"
-                                [attr.x1]="requestsHover.cursorX" y1="0" [attr.x2]="requestsHover.cursorX" y2="150"
-                                stroke="#3bb7e0" stroke-dasharray="4 3" stroke-width="1.5" />
-
-                            <!-- Active point on vertical line (Animated: only on hover) -->
-                            <circle *ngIf="requestsHover.hovered" class="chart-active-dot pulse-dot"
-                                [attr.cx]="requestsHover.cursorX" [attr.cy]="requestsHover.y" r="5" fill="#3bb7e0"
-                                stroke="#ffffff" stroke-width="2" />
-                        </svg>
-                    </div>
-
-                    <div class="chart-x-axis">
-                        <span *ngFor="let t of timeLabels">{{ t }}</span>
-                    </div>
-
-                    <div class="chart-legend">
-                        <span class="legend-item"><span class="legend-swatch"
-                                style="background:#3bb7e0;"></span>Requests
-                            per second</span>
+                        <span class="legend-item" *ngFor="let line of chart.lines">
+                            <span class="legend-swatch" [style.background]="line.color"></span>{{ line.name }}
+                        </span>
                     </div>
                 </div>
             </div>
@@ -346,6 +184,7 @@
                         <td>{{ p.nodePort }}</td>
                         <td>{{ p.appProtocol }}</td>
                     </tr>
+                    <tr *ngIf="!pagedPorts.length"><td colspan="6" class="chart-empty">No ports found.</td></tr>
                 </tbody>
             </table>
             <!-- Table Pagination Footer -->
@@ -409,6 +248,7 @@
                         <td><a class="link">{{ e.node }}</a></td>
                         <td><a class="link">{{ e.pod }}</a></td>
                     </tr>
+                    <tr *ngIf="!pagedEndpoints.length"><td colspan="5" class="chart-empty">No endpoints found.</td></tr>
                 </tbody>
             </table>
             <!-- Table Pagination Footer -->
@@ -469,7 +309,7 @@
                 </thead>
                 <tbody>
                     <tr *ngFor="let pod of pagedServedPods">
-                        <td><a class="link">{{ pod.name }}</a></td>
+                        <td><a class="link" (click)="onPodClick(pod.name)" style="cursor: pointer;">{{ pod.name }}</a></td>
                         <td><a class="link" (click)="onNamespaceClick(pod.namespace)" style="cursor: pointer;">{{
                                 pod.namespace }}</a></td>
                         <td><span class="ready-dot"></span>{{ pod.status }}</td>
@@ -478,6 +318,7 @@
                         <td>{{ pod.ip }}</td>
                         <td>{{ pod.ready }}</td>
                     </tr>
+                    <tr *ngIf="!pagedServedPods.length"><td colspan="7" class="chart-empty">No pods found.</td></tr>
                 </tbody>
             </table>
             <!-- Table Pagination Footer -->
@@ -510,8 +351,8 @@
         <div class="section-card">
             <div class="section-header simple" style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
-                    <h2>Related services</h2>
-                    <div class="section-subtitle">Contains related Kubernetes services.</div>
+                    <h2>Other services in this namespace</h2>
+                    <div class="section-subtitle">Contains {{ filteredRelatedServices.length }} services.</div>
                 </div>
                 <div class="k8s-table-search">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
@@ -533,12 +374,13 @@
                 </thead>
                 <tbody>
                     <tr *ngFor="let s of pagedRelatedServices">
-                        <td><a class="link">{{ s.name }}</a></td>
+                        <td><a class="link" (click)="onServiceClick(s.name)" style="cursor: pointer;">{{ s.name }}</a></td>
                         <td>{{ s.type }}</td>
                         <td>{{ s.clusterIp }}</td>
                         <td>{{ s.externalIp }}</td>
                         <td>{{ s.ports }}</td>
                     </tr>
+                    <tr *ngIf="!pagedRelatedServices.length"><td colspan="5" class="chart-empty">No services found.</td></tr>
                 </tbody>
             </table>
             <!-- Table Pagination Footer -->
@@ -585,9 +427,7 @@
                     <input type="text" placeholder="Search..." [(ngModel)]="evSearch" (ngModelChange)="evPage = 1" />
                 </div>
             </div>
-            <div class="filter-bar">
-                <span class="filter-icon">&#9698;</span> Filter by
-            </div>
+
             <table class="data-table">
                 <thead>
                     <tr>
@@ -595,8 +435,7 @@
                         <th>Type</th>
                         <th>Reason</th>
                         <th>Message</th>
-                        <th>Details</th>
-                    </tr>
+                                            </tr>
                 </thead>
                 <tbody>
                     <tr *ngFor="let ev of pagedEvents">
@@ -604,8 +443,8 @@
                         <td>{{ ev.type }}</td>
                         <td>{{ ev.reason }}</td>
                         <td>{{ ev.message }}</td>
-                        <td class="caret-cell">&#8964;</td>
                     </tr>
+                    <tr *ngIf="!pagedEvents.length"><td colspan="4" class="chart-empty">No events found.</td></tr>
                 </tbody>
             </table>
             <!-- Table Pagination Footer -->
@@ -638,24 +477,27 @@
         <div class="section-card">
             <div class="section-header simple">
                 <h2>Logs</h2>
-                <div class="log-header-actions">
-                    <button class="icon-btn bordered">&#8599;</button>
-                    <button class="icon-btn bordered">&#9650;</button>
-                </div>
+                <button class="run-query-btn" (click)="runLogQuery()" [disabled]="logsLoading">&#9654; Run query</button>
             </div>
-            <div class="filter-bar with-run">
-                <span class="filter-icon">&#9698;</span> Filter by
-                <button class="run-query-btn">&#9654; Run query</button>
-            </div>
-            <div class="logs-empty">
-                <div class="logs-empty-icon">
-                    <span class="logs-search-icon">&#128269;</span>
-                    <span class="logs-doc-icon">LOG</span>
-                </div>
+            <div class="logs-empty" *ngIf="!logs.length">
                 <div class="logs-empty-text">
-                    Select <b>Run query</b> to execute your query and display the results.
-                    <div class="logs-empty-sub">For details, see the <a class="link">documentation</a> &#8599;</div>
+                    <ng-container *ngIf="logsLoading">Loading logs…</ng-container>
+                    <ng-container *ngIf="!logsLoading && !logsRequested">Select <b>Run query</b> to display the logs.</ng-container>
+                    <ng-container *ngIf="!logsLoading && logsRequested">No logs found for this time range.</ng-container>
                 </div>
+            </div>
+            <div style="max-height: 320px; overflow: auto;" *ngIf="logs.length">
+                <table class="data-table">
+                    <thead>
+                        <tr><th>Timestamp</th><th>Log message</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr *ngFor="let l of logs">
+                            <td>{{ l.timestamp }}</td>
+                            <td>{{ l.message }}</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
         </div>
     </div>

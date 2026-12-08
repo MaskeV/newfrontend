@@ -1691,3 +1691,8 @@ textarea {
         grid-template-columns: 1fr;
     }
 }
+.chart-empty {
+  margin: 4px 0;
+  font-size: 12px;
+  color: #64748b;
+}

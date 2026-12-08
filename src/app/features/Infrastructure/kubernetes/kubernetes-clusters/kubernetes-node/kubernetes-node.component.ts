@@ -4,7 +4,8 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component"
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, num } from '../../../../../services/k8s-api.service';
+import { K8sApiService, K8S_TIME_RANGES, num, getK8sChartTickIndexes } from '../../../../../services/k8s-api.service';
+import { asRecord, asRows, axisTicks, niceMax, numberOf, pickNumber, readSeries, round, TimedValue } from '../../../../../services/k8s-data.util';
 
 interface NodeCondition {
   label: string;
@@ -234,36 +235,35 @@ export class KubernetesNodeComponent implements OnInit {
     this.resourceMenuOpen = !this.resourceMenuOpen;
   }
 
-  readonly resourceTimeLabels = ['13:30', '13:45', '14:00', '14:15', '14:30', '14:45', '15:00', '15:15'];
+  resourceTimeLabels: string[] = [];
 
-  // CPU chart configuration
-  cpuMax = 360;
-  cpuLimitsPct = 309.0;
-  cpuRequestsPctVal = 87.7;
-  cpuLimitsY = 37.7;
-  cpuRequestsY = 114.6;
+  // Chart scale and reference lines (all values come from the API; null = not reported)
+  cpuMax = 100;
+  cpuTicks = axisTicks(100);
+  cpuLimitsPct: number | null = null;
+  cpuRequestsPctVal: number | null = null;
+  cpuLimitsY: number | null = null;
+  cpuRequestsY: number | null = null;
 
-  // CPU Hover State
   cpuHovered = false;
-  cpuHoverTime = '2024-09-24, 15:04 – 15:05';
-  cpuHoverUsage = 18.2;
-  cpuHoverUsageY = 138.7;
-  cpuHoverCursorX = 457.4;
+  cpuHoverTime = '';
+  cpuHoverUsage = 0;
+  cpuHoverUsageY = 145;
+  cpuHoverCursorX = 52;
   cpuTooltipLeft = 40;
 
-  // Memory chart configuration
-  memMax = 180;
-  memLimitsPct = 162.3;
-  memRequestsPctVal = 71.6;
-  memLimitsY = 32.3;
-  memRequestsY = 95.3;
+  memMax = 100;
+  memTicks = axisTicks(100);
+  memLimitsPct: number | null = null;
+  memRequestsPctVal: number | null = null;
+  memLimitsY: number | null = null;
+  memRequestsY: number | null = null;
 
-  // Memory Hover State
   memHovered = false;
-  memHoverTime = '2024-09-24, 15:04 – 15:05';
-  memHoverUsage = 52.4;
-  memHoverUsageY = 108.6;
-  memHoverCursorX = 493.4;
+  memHoverTime = '';
+  memHoverUsage = 0;
+  memHoverUsageY = 145;
+  memHoverCursorX = 52;
   memTooltipLeft = 45;
 
   cpuLinePath = '';
@@ -271,41 +271,69 @@ export class KubernetesNodeComponent implements OnInit {
   memLinePath = '';
   memAreaPath = '';
 
-  readonly cpuVals = [
-    38, 41, 40, 44, 46, 43, 41, 45, 42, 38,
-    35, 33, 30, 27, 25, 27, 32, 34, 32, 29,
-    27, 24, 28, 30, 26, 23, 20, 18.2, 22, 25,
-    23, 24, 26
-  ];
+  private cpuSeries: TimedValue[] = [];
+  private memSeries: TimedValue[] = [];
+  chartLoaded = false;
 
-  readonly memVals = [
-    62, 64, 63, 66, 65, 63, 62, 65, 66, 64,
-    63, 65, 64, 63, 64, 65, 64, 63, 64, 65,
-    63, 62, 64, 63, 62, 63, 61, 52.4, 58, 62,
-    63, 64, 62
-  ];
+  get hasCpuData(): boolean { return this.cpuSeries.length > 0; }
+  get hasMemData(): boolean { return this.memSeries.length > 0; }
 
-  initResourceCharts(): void {
-    const startX = 52;
-    const endX = 525;
-    const bottomY = 145;
-    const height = 125;
+  private chartY(value: number, max: number): number {
+    return 145 - (value / max) * 125;
+  }
 
-    const cpuStep = (endX - startX) / (this.cpuVals.length - 1);
-    const cpuPts = this.cpuVals.map((v, i) => ({
-      x: startX + i * cpuStep,
-      y: bottomY - (v / 360) * height
-    }));
-    this.cpuLinePath = this.buildSmoothPath(cpuPts);
-    this.cpuAreaPath = `${this.cpuLinePath} L ${endX} ${bottomY} L ${startX} ${bottomY} Z`;
+  private buildResourcePath(series: TimedValue[], max: number): { line: string; area: string } {
+    if (!series.length) return { line: '', area: '' };
+    // A single sample is drawn as a flat line so it is still visible.
+    const values = series.length === 1 ? [series[0].value, series[0].value] : series.map(p => p.value);
+    const step = (525 - 52) / (values.length - 1);
+    const points = values.map((v, i) => ({ x: 52 + i * step, y: this.chartY(v, max) }));
+    const line = 'M ' + points.map(p => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' L ');
+    return { line, area: `${line} L 525 145 L 52 145 Z` };
+  }
 
-    const memStep = (endX - startX) / (this.memVals.length - 1);
-    const memPts = this.memVals.map((v, i) => ({
-      x: startX + i * memStep,
-      y: bottomY - (v / 180) * height
-    }));
-    this.memLinePath = this.buildSmoothPath(memPts);
-    this.memAreaPath = `${this.memLinePath} L ${endX} ${bottomY} L ${startX} ${bottomY} Z`;
+  private cpuRequestsCount: number | null = null;
+  private memRequestsCount: number | null = null;
+
+  private applyResourceChart(response: unknown): void {
+    const payload = asRecord(response);
+    const points = asRows(payload['series']);
+    this.chartLoaded = true;
+    this.cpuSeries = readSeries(points, ['cpu_pct_of_allocatable']);
+    this.memSeries = readSeries(points, ['memory_pct_of_allocatable']);
+
+    // Request / limit lines: from the chart response when it has them.
+    const latest = (names: string[], pattern: RegExp) => {
+      const series = readSeries(points, names, pattern);
+      return series.length ? series[series.length - 1].value : null;
+    };
+    const cpuLimit = pickNumber(payload, 'cpuLimitLinePct', 'cpuLimitsPct')
+      ?? latest(['cpu_limits_pct_of_allocatable'], /^cpu_limits?.*pct/i);
+    const memLimit = pickNumber(payload, 'memoryLimitLinePct', 'memoryLimitsPct')
+      ?? latest(['memory_limits_pct_of_allocatable'], /^memory_limits?.*pct/i);
+    this.cpuRequestsPctVal = pickNumber(payload, 'cpuRequestLinePct', 'cpuRequestsPct')
+      ?? latest(['cpu_requests_pct_of_allocatable'], /^cpu_requests?.*pct/i) ?? this.cpuRequestsCount;
+    this.memRequestsPctVal = pickNumber(payload, 'memoryRequestLinePct', 'memoryRequestsPct')
+      ?? latest(['memory_requests_pct_of_allocatable'], /^memory_requests?.*pct/i) ?? this.memRequestsCount;
+    this.cpuLimitsPct = cpuLimit;
+    this.memLimitsPct = memLimit;
+    this.drawResourceChart();
+  }
+
+  private drawResourceChart(): void {
+    this.cpuMax = niceMax([...this.cpuSeries.map(p => p.value), this.cpuLimitsPct ?? 0, this.cpuRequestsPctVal ?? 0], 100);
+    this.memMax = niceMax([...this.memSeries.map(p => p.value), this.memLimitsPct ?? 0, this.memRequestsPctVal ?? 0], 100);
+    this.cpuTicks = axisTicks(this.cpuMax);
+    this.memTicks = axisTicks(this.memMax);
+    const y = (v: number | null, max: number) => (v === null ? null : this.chartY(v, max));
+    this.cpuLimitsY = y(this.cpuLimitsPct, this.cpuMax);
+    this.cpuRequestsY = y(this.cpuRequestsPctVal, this.cpuMax);
+    this.memLimitsY = y(this.memLimitsPct, this.memMax);
+    this.memRequestsY = y(this.memRequestsPctVal, this.memMax);
+    ({ line: this.cpuLinePath, area: this.cpuAreaPath } = this.buildResourcePath(this.cpuSeries, this.cpuMax));
+    ({ line: this.memLinePath, area: this.memAreaPath } = this.buildResourcePath(this.memSeries, this.memMax));
+    const times = (this.cpuSeries.length ? this.cpuSeries : this.memSeries).map(p => p.time);
+    this.resourceTimeLabels = getK8sChartTickIndexes(times.length, 8).map(i => times[i]);
   }
 
   onChartMouseMove(event: MouseEvent, type: 'cpu' | 'mem'): void {
@@ -315,45 +343,33 @@ export class KubernetesNodeComponent implements OnInit {
     const pct = Math.max(0, Math.min(1, mouseX / rect.width));
 
     const svgX = 52 + pct * (525 - 52);
-    const timeLabel = this.getTimeLabelForPct(pct);
-
     let tooltipPct = pct * 100;
     if (pct > 0.52) {
       tooltipPct = Math.max(2, pct * 100 - 45);
     } else {
       tooltipPct = Math.min(58, pct * 100 + 4);
     }
+    const at = (series: TimedValue[]) => series[Math.round(pct * (series.length - 1))];
 
-    // Synchronize hover state across both charts simultaneously
-    this.cpuHovered = true;
-    this.memHovered = true;
-
-    this.cpuHoverCursorX = svgX;
-    this.memHoverCursorX = svgX;
-
-    this.cpuHoverTime = timeLabel;
-    this.memHoverTime = timeLabel;
-
-    this.cpuTooltipLeft = tooltipPct;
-    this.memTooltipLeft = tooltipPct;
-
-    // Interpolate CPU usage value & Y position for this timestamp
-    const cpuIdxFloat = pct * (this.cpuVals.length - 1);
-    const cpuIdxLow = Math.floor(cpuIdxFloat);
-    const cpuIdxHigh = Math.min(this.cpuVals.length - 1, Math.ceil(cpuIdxFloat));
-    const cpuFraction = cpuIdxFloat - cpuIdxLow;
-    const cpuVal = this.cpuVals[cpuIdxLow] * (1 - cpuFraction) + this.cpuVals[cpuIdxHigh] * cpuFraction;
-    this.cpuHoverUsage = +(cpuVal.toFixed(1));
-    this.cpuHoverUsageY = 145 - (this.cpuHoverUsage / 360) * 125;
-
-    // Interpolate Memory usage value & Y position for this timestamp
-    const memIdxFloat = pct * (this.memVals.length - 1);
-    const memIdxLow = Math.floor(memIdxFloat);
-    const memIdxHigh = Math.min(this.memVals.length - 1, Math.ceil(memIdxFloat));
-    const memFraction = memIdxFloat - memIdxLow;
-    const memVal = this.memVals[memIdxLow] * (1 - memFraction) + this.memVals[memIdxHigh] * memFraction;
-    this.memHoverUsage = +(memVal.toFixed(1));
-    this.memHoverUsageY = 145 - (this.memHoverUsage / 180) * 125;
+    // Synchronize hover state across both charts
+    const cpu = at(this.cpuSeries);
+    this.cpuHovered = !!cpu;
+    if (cpu) {
+      this.cpuHoverCursorX = svgX;
+      this.cpuTooltipLeft = tooltipPct;
+      this.cpuHoverTime = cpu.time;
+      this.cpuHoverUsage = round(cpu.value, 1);
+      this.cpuHoverUsageY = this.chartY(cpu.value, this.cpuMax);
+    }
+    const mem = at(this.memSeries);
+    this.memHovered = !!mem;
+    if (mem) {
+      this.memHoverCursorX = svgX;
+      this.memTooltipLeft = tooltipPct;
+      this.memHoverTime = mem.time;
+      this.memHoverUsage = round(mem.value, 1);
+      this.memHoverUsageY = this.chartY(mem.value, this.memMax);
+    }
   }
 
   onChartMouseLeave(): void {
@@ -361,39 +377,9 @@ export class KubernetesNodeComponent implements OnInit {
     this.memHovered = false;
   }
 
-  private getTimeLabelForPct(pct: number): string {
-    const totalMins = Math.round(810 + pct * 105);
-    const hh = Math.floor(totalMins / 60);
-    const mm = totalMins % 60;
-    const nextMm = (mm + 1) % 60;
-    const nextHh = mm + 1 >= 60 ? (hh + 1) % 24 : hh;
-    const pad = (n: number) => String(n).padStart(2, '0');
-    return `2024-09-24, ${pad(hh)}:${pad(mm)} – ${pad(nextHh)}:${pad(nextMm)}`;
-  }
-
-  private buildSmoothPath(points: { x: number; y: number }[]): string {
-    if (!points || points.length === 0) return '';
-    let d = `M ${points[0].x.toFixed(1)} ${points[0].y.toFixed(1)}`;
-    for (let i = 0; i < points.length - 1; i++) {
-      const p0 = points[i === 0 ? 0 : i - 1];
-      const p1 = points[i];
-      const p2 = points[i + 1];
-      const p3 = points[i + 2] || p2;
-
-      const cp1x = p1.x + (p2.x - p0.x) / 6;
-      const cp1y = p1.y + (p2.y - p0.y) / 6;
-      const cp2x = p2.x - (p3.x - p1.x) / 6;
-      const cp2y = p2.y - (p3.y - p1.y) / 6;
-
-      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
-    }
-    return d;
-  }
-
   constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
 
   ngOnInit(): void {
-    this.initResourceCharts();
     this.api.clusters().subscribe(res => {
       this.clusters = Object.keys(res ?? {});
       this.route.queryParamMap.subscribe(params => {
@@ -408,6 +394,9 @@ export class KubernetesNodeComponent implements OnInit {
     if (!this.selectedCluster) return;
     this.loading = true;
     this.loadError = false;
+    this.cpuRequestsCount = this.memRequestsCount = null;
+    this.chartLoaded = false;
+    this.api.chartCluster(this.selectedCluster, this.timeRange).subscribe(chart => this.applyResourceChart(chart));
     this.api.countNodes(this.selectedCluster, this.timeRange).subscribe(c => {
       if (!c) { this.loadError = true; return; }
       this.totalNodes = num(c.totalNodes);
@@ -441,6 +430,12 @@ export class KubernetesNodeComponent implements OnInit {
         label: h.label, count: num(h.count), total: num(h.total), pct: num(h.pct), color: colors[h.label] ?? '#94a3b8'
       }));
       this.nodeConditions = c.nodeConditions ?? [];
+      // The two requests may finish in either order, so fill the request lines from the counts too.
+      this.cpuRequestsCount = numberOf(c.cpuRequestsPct);
+      this.memRequestsCount = numberOf(c.memoryRequestsPct);
+      this.cpuRequestsPctVal ??= this.cpuRequestsCount;
+      this.memRequestsPctVal ??= this.memRequestsCount;
+      this.drawResourceChart();
     });
     this.api.tableNodes(this.selectedCluster, this.timeRange).subscribe(rows => {
       this.loading = false;

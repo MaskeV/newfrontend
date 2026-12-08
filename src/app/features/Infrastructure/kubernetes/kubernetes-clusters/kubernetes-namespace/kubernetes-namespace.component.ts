@@ -332,7 +332,6 @@ export class KubernetesNamespaceComponent implements OnInit {
     this.searchTerm = '';
     this.statusFilter = 'All';
     this.labelFilter = 'All';
-    this.selectedCluster = 'aks-live';
     this.currentPage = 1;
   }
 }
