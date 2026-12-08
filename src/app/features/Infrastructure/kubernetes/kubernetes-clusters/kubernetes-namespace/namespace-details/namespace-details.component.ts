@@ -806,6 +806,7 @@ export class NamespaceDetailsComponent implements OnInit {
       counts: this.api.countNamespace(cluster, name, range),
       chart: this.api.chartNamespace(cluster, name, range),
       workloads: this.api.tableWorkloads(cluster, range, name),
+      namespaces: this.api.tableNamespaces(cluster, range),
       services: this.api.tableServices(cluster, name, range),
       pvcs: this.api.tablePvcs(cluster, name, range),
       quotas: this.api.tableQuotas(cluster, name, range),
@@ -819,7 +820,7 @@ export class NamespaceDetailsComponent implements OnInit {
     });
   }
 
-  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'services' | 'pvcs' | 'quotas' | 'events' | 'logs', unknown>>): void {
+  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'namespaces' | 'services' | 'pvcs' | 'quotas' | 'events' | 'logs', unknown>>): void {
     this.unavailableSections = [];
     const info: Rec = { ...asRecord(data.counts), ...asRecord(data.details) };
     const workloadRows = asRows(data.workloads).filter(r => !r['namespace'] || r['namespace'] === this.ns.name);
@@ -865,6 +866,12 @@ export class NamespaceDetailsComponent implements OnInit {
     this.wlPage = this.svcPage = this.pvcPage = this.quotaPage = this.evPage = this.logPage = 1;
 
     this.buildStats(workloadRows, data);
+    const listed = asRows(data.namespaces).find(r => r['name'] === this.ns.name);
+    const used = numberOf(listed?.['podsUsed']);
+    const total = numberOf(listed?.['podsTotal']);
+    if (used !== null && total !== null) {
+      this.stats[0] = { ...this.stats[0], value: `${used} / ${total}`, sub: 'Running / total', ok: used === total };
+    }
     this.buildCharts(asRecord(data.chart));
     this.buildDonuts(workloadRows, pvcRows);
   }

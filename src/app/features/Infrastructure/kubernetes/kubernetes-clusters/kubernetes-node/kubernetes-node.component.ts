@@ -27,6 +27,9 @@ interface KubernetesNode {
   condition: string;
 }
 
+import { forkJoin } from 'rxjs';
+import { percentOf, podCounts } from '../../../../../services/k8s-counts.util';
+
 @Component({
   selector: 'app-kubernetes-node',
   standalone: true,
@@ -42,6 +45,8 @@ export class KubernetesNodeComponent implements OnInit {
   nodesWithIssuesPct = 0;
   totalPods = 0;
   podsRunning = 0;
+  completedPods = 0;
+  runningPct = 0;
   podsPending = 0;
   podsFailed = 0;
   podCapacity = 0;
@@ -397,17 +402,25 @@ export class KubernetesNodeComponent implements OnInit {
     this.cpuRequestsCount = this.memRequestsCount = null;
     this.chartLoaded = false;
     this.api.chartCluster(this.selectedCluster, this.timeRange).subscribe(chart => this.applyResourceChart(chart));
-    this.api.countNodes(this.selectedCluster, this.timeRange).subscribe(c => {
+    forkJoin({
+      c: this.api.countNodes(this.selectedCluster, this.timeRange),
+      workloads: this.api.countWorkloads(this.selectedCluster, this.timeRange),
+      rows: this.api.tableNodes(this.selectedCluster, this.timeRange)
+    }).subscribe(({ c, workloads, rows }) => {
+      this.applyRows(rows);
       if (!c) { this.loadError = true; return; }
       this.totalNodes = num(c.totalNodes);
       this.healthyNodes = num(c.healthyNodes);
       this.healthyNodesPct = num(c.healthyNodesPct);
       this.nodesWithIssues = num(c.nodesWithIssues);
       this.nodesWithIssuesPct = num(c.nodesWithIssuesPct);
-      this.totalPods = num(c.totalPods);
-      this.podsRunning = num(c.podsRunning);
-      this.podsPending = num(c.podsPending);
-      this.podsFailed = num(c.podsFailed);
+      const pods = podCounts(workloads, c);
+      this.totalPods = pods.total;
+      this.podsRunning = pods.running;
+      this.podsPending = pods.pending;
+      this.podsFailed = pods.failed;
+      this.completedPods = pods.other;
+      this.runningPct = percentOf(pods.running, pods.total);
       this.podCapacity = num(c.podCapacity);
       this.podCapacityUtilizedPct = num(c.podCapacityUtilizedPct);
       this.cpuUsagePct = num(c.cpuUsagePct);
@@ -417,7 +430,6 @@ export class KubernetesNodeComponent implements OnInit {
       this.memoryUsageUsed = num(c.memoryUsedGiB);
       this.memoryUsageTotal = num(c.memoryAllocatableGiB);
       this.podsPct = num(c.podCapacityUtilizedPct);
-      this.podsUsed = num(c.podsUsed);
       this.podsTotal = num(c.podCapacity);
       this.cpuRequestsPct = num(c.cpuRequestsPct);
       this.cpuRequestsUsed = num(c.cpuRequestsUsedCores);
@@ -436,8 +448,20 @@ export class KubernetesNodeComponent implements OnInit {
       this.cpuRequestsPctVal ??= this.cpuRequestsCount;
       this.memRequestsPctVal ??= this.memRequestsCount;
       this.drawResourceChart();
+      // Node cards follow the table rows; "used" pods are the pods placed on nodes (the table's Pods column).
+      if (this.nodes.length) {
+        this.totalNodes = this.nodes.length;
+        this.healthyNodes = this.nodes.filter(n => n.status === 'Ready').length;
+        this.nodesWithIssues = this.totalNodes - this.healthyNodes;
+        this.healthyNodesPct = percentOf(this.healthyNodes, this.totalNodes);
+        this.nodesWithIssuesPct = percentOf(this.nodesWithIssues, this.totalNodes);
+      }
+      this.podsUsed = this.nodes.length ? this.nodes.reduce((sum, n) => sum + n.podsUsed, 0) : num(c.podsUsed);
+      this.podCapacityUtilizedPct = this.podsPct = percentOf(this.podsUsed, this.podCapacity);
     });
-    this.api.tableNodes(this.selectedCluster, this.timeRange).subscribe(rows => {
+  }
+
+  private applyRows(rows: any[] | null): void {
       this.loading = false;
       if (!rows) { this.loadError = true; this.nodes = []; return; }
       this.nodes = rows.map(r => ({
@@ -450,7 +474,10 @@ export class KubernetesNodeComponent implements OnInit {
         cpuRequests: num(r.cpuRequests), memoryRequests: num(r.memoryRequests)
       }));
       this.currentPage = 1;
-    });
+  }
+
+  healthCount(label: string): number {
+    return this.nodeHealth.find(h => h.label === label)?.count ?? 0;
   }
 
   onTimeRangeChange(): void { this.load(); }

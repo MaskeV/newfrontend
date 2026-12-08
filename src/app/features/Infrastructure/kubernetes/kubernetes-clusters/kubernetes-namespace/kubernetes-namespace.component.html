@@ -36,7 +36,7 @@
                                     Issues</span>
                             </div>
                             <div class="tile-bar-track">
-                                <div class="tile-bar-fill green" style="width: 92%"></div>
+                                <div class="tile-bar-fill green" [style.width.%]="activePercent"></div>
                             </div>
                         </div>
                     </div>
@@ -44,10 +44,10 @@
                         <div class="tile-donut">
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                <circle class="donut-fill green" cx="18" cy="18" r="15.9155" stroke-dasharray="92 100">
+                                <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="activePercent + ' 100'">
                                 </circle>
                             </svg>
-                            <span class="donut-text">92%</span>
+                            <span class="donut-text">{{ activePercent }}%</span>
                         </div>
                         <span class="donut-sub">Active</span>
                     </div>
@@ -74,6 +74,8 @@
                             <div class="tile-dots">
                                 <span class="dot-item"><span class="dot green"></span>{{ runningPods }} Running</span>
                                 <span class="dot-item"><span class="dot yellow"></span>{{ pendingPods }} Pending</span>
+                                <span class="dot-item" *ngIf="failedPods"><span class="dot red"></span>{{ failedPods }} Failed</span>
+                                <span class="dot-item" *ngIf="completedPods"><span class="dot gray"></span>{{ completedPods }} Completed/other</span>
                             </div>
                             <div class="tile-bar-track">
                                 <div class="tile-bar-fill purple" [style.width.%]="podsUsagePercent"></div>
@@ -89,7 +91,7 @@
                             </svg>
                             <span class="donut-text">{{ podsUsagePercent }}%</span>
                         </div>
-                        <span class="donut-sub">Healthy</span>
+                        <span class="donut-sub">Running</span>
                     </div>
                 </div>
 

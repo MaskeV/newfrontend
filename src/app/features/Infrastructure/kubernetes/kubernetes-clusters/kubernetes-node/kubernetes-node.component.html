@@ -115,8 +115,8 @@
             </div>
             <div class="tile-bottom-left">
               <div class="tile-dots">
-                <span class="dot-item"><span class="dot red"></span>1 NotReady</span>
-                <span class="dot-item"><span class="dot yellow"></span>1 Unknown</span>
+                <span class="dot-item"><span class="dot red"></span>{{ healthCount('NotReady') }} NotReady</span>
+                <span class="dot-item"><span class="dot yellow"></span>{{ healthCount('Unknown') }} Unknown</span>
               </div>
               <div class="tile-bar-track">
                 <div class="tile-bar-fill orange" [style.width.%]="nodesWithIssuesPct"></div>
@@ -160,9 +160,10 @@
               <div class="tile-dots">
                 <span class="dot-item"><span class="dot green"></span>{{ podsRunning }} Running</span>
                 <span class="dot-item"><span class="dot red"></span>{{ podsFailed }} Failed</span>
+                <span class="dot-item" *ngIf="completedPods"><span class="dot gray"></span>{{ completedPods }} Completed/other</span>
               </div>
               <div class="tile-bar-track">
-                <div class="tile-bar-fill purple" style="width: 95%"></div>
+                <div class="tile-bar-fill purple" [style.width.%]="runningPct"></div>
               </div>
             </div>
           </div>
@@ -170,9 +171,9 @@
             <div class="tile-donut">
               <svg viewBox="0 0 36 36">
                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                <circle class="donut-fill purple" cx="18" cy="18" r="15.9155" stroke-dasharray="95 100"></circle>
+                <circle class="donut-fill purple" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="runningPct + ' 100'"></circle>
               </svg>
-              <span class="donut-text">95%</span>
+              <span class="donut-text">{{ runningPct.toFixed(0) }}%</span>
             </div>
             <span class="donut-sub">Running</span>
           </div>
@@ -198,8 +199,8 @@
             </div>
             <div class="tile-bottom-left">
               <div class="tile-dots">
-                <span class="dot-item"><span class="dot blue"></span>{{ totalPods }} Used</span>
-                <span class="dot-item"><span class="dot gray"></span>{{ podCapacity - totalPods }} Free</span>
+                <span class="dot-item"><span class="dot blue"></span>{{ podsUsed }} Used</span>
+                <span class="dot-item"><span class="dot gray"></span>{{ podCapacity - podsUsed }} Free</span>
               </div>
               <div class="tile-bar-track">
                 <div class="tile-bar-fill blue" [style.width.%]="podCapacityUtilizedPct"></div>

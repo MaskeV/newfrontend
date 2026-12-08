@@ -80,6 +80,7 @@ describe('KubernetesClustersComponent', () => {
     tableWorkloads: jest.fn().mockReturnValue(of([{
       name: 'api', namespace: 'default', cpuMillicores: 500, memoryBytes: 1073741824
     }])),
+    tableNamespaces: jest.fn().mockReturnValue(of([])),
     tableClusterEvents: jest.fn().mockReturnValue(of([{
       timestamp: '202612071334', type: 'Warning', reason: 'BackOff',
       object: 'Pod/api-0', namespace: 'default', message: 'Restarting container'
@@ -115,9 +116,9 @@ describe('KubernetesClustersComponent', () => {
     expect(api.countCluster).toHaveBeenCalledWith('openshift-cluster', 'Last 30 minutes');
     expect(component.clusterSummary.totalPods).toBe(90);
     expect(api.countWorkloads).toHaveBeenCalledWith('openshift-cluster', 'Last 30 minutes');
-    expect(component.workloadSummary.totalWorkloads).toBe(71);
+    expect(component.workloadSummary.totalWorkloads).toBe(1); // counted from the table rows
     expect(component.workloadSummary.podsRunning).toBe(83);
-    expect(component.nsRows).toEqual([{ name: 'netraa-layered', value: 5, percent: 7 }]);
+    expect(component.nsRows).toEqual([{ name: 'default', value: 1, percent: 100 }]);
     expect(component.trendCharts[0].values).toEqual([49.91]);
     expect(component.consumers[0].items[0].name).toBe('api');
     expect(component.podsPerNode[0].name).toBe('crc');

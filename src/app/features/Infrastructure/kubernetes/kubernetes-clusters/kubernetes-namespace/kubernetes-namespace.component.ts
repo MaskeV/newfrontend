@@ -33,6 +33,9 @@ interface NamespaceRow {
   alertLevel: AlertLevel;
 }
 
+import { forkJoin } from 'rxjs';
+import { percentOf, podCounts } from '../../../../../services/k8s-counts.util';
+
 @Component({
   selector: 'app-kubernetes-namespace',
   standalone: true,
@@ -102,16 +105,23 @@ export class KubernetesNamespaceComponent implements OnInit {
     if (!this.selectedCluster) return;
     this.loading = true;
     this.loadError = false;
-    this.api.countNamespaces(this.selectedCluster, this.timeRange).subscribe(c => {
+    forkJoin({
+      c: this.api.countNamespaces(this.selectedCluster, this.timeRange),
+      workloads: this.api.countWorkloads(this.selectedCluster, this.timeRange),
+      rows: this.api.tableNamespaces(this.selectedCluster, this.timeRange)
+    }).subscribe(({ c, workloads, rows }) => {
+      this.applyRows(rows);
       if (!c) { this.loadError = true; return; }
       this.totalNamespaces = num(c.totalNamespaces);
       this.namespacesWithIssues = num(c.namespacesWithIssues);
       this.issuesPercent = num(c.issuesPercent);
-      this.totalPods = num(c.totalPods);
-      this.runningPods = num(c.podsRunning);
-      this.pendingPods = num(c.podsPending);
-      this.failedPods = num(c.podsFailed);
-      this.podsUsagePercent = num(c.podsUsagePercent);
+      const pods = podCounts(workloads, c);
+      this.totalPods = pods.total;
+      this.runningPods = pods.running;
+      this.pendingPods = pods.pending;
+      this.failedPods = pods.failed;
+      this.completedPods = pods.other;
+      this.podsUsagePercent = percentOf(pods.running, pods.total);
       this.cpuUsagePercent = num(c.cpuUsagePercent);
       this.cpuDetail = `${num(c.cpuUsedCores)} / ${num(c.cpuAllocatableCores)} vCPU`;
       this.memoryUsagePercent = num(c.memoryUsagePercent);
@@ -119,8 +129,17 @@ export class KubernetesNamespaceComponent implements OnInit {
       // PVC usage is not collected; show what is requested instead
       this.storageUsagePercent = num(c.storageUsagePercent);
       this.storageDetail = c.storageRequestedGiB == null ? '-' : `${c.storageRequestedGiB} GiB requested`;
+      // The table is what the user can count, so the namespace cards follow its rows.
+      if (this.namespaces.length) {
+        this.totalNamespaces = this.namespaces.length;
+        this.namespacesWithIssues = this.namespaces.filter(n => n.status === 'Warning').length;
+        this.issuesPercent = percentOf(this.namespacesWithIssues, this.totalNamespaces);
+      }
+      this.activePercent = percentOf(this.totalNamespaces - this.namespacesWithIssues, this.totalNamespaces);
     });
-    this.api.tableNamespaces(this.selectedCluster, this.timeRange).subscribe(rows => {
+  }
+
+  private applyRows(rows: any[] | null): void {
       this.loading = false;
       if (!rows) { this.loadError = true; this.namespaces = []; return; }
       this.namespaces = rows.map(r => ({
@@ -132,7 +151,6 @@ export class KubernetesNamespaceComponent implements OnInit {
         alertLevel: r.alertLevel ?? 'none'
       }));
       this.currentPage = 1;
-    });
   }
 
   onNamespaceClick(ns: NamespaceRow): void {
@@ -224,6 +242,8 @@ export class KubernetesNamespaceComponent implements OnInit {
   namespacesWithIssues = 0;
   issuesPercent = 0;
 
+  activePercent = 0;
+  completedPods = 0;
   totalPods = 0;
   runningPods = 0;
   pendingPods = 0;

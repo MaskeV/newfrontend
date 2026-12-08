@@ -59,6 +59,9 @@ interface Workload {
   version: string;
 }
 
+import { forkJoin } from 'rxjs';
+import { summarizeWorkloads, workloadStatus } from '../../../../../services/k8s-counts.util';
+
 @Component({
   selector: 'app-kubernetes-workload',
   standalone: true,
@@ -154,12 +157,17 @@ export class KubernetesWorkloadComponent implements OnInit {
     this.loading = true;
     this.loadError = false;
 
-    this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
-      if (!c) {
-        this.loading = false;
+    forkJoin({
+      count: this.api.countWorkloads(this.selectedCluster, this.timeRange),
+      rows: this.api.tableWorkloads(this.selectedCluster, this.timeRange)
+    }).subscribe(({ count, rows }) => {
+      this.loading = false;
+      this.applyRows(rows);
+      if (!count && !rows) {
         this.loadError = true;
         return;
       }
+      const c = { ...count, ...summarizeWorkloads(rows) } as K8sWorkloadSummary;
       this.summary = c;
       const total = num(c.totalWorkloads);
       this.totalWorkloads = total;
@@ -188,15 +196,15 @@ export class KubernetesWorkloadComponent implements OnInit {
       this.loading = false;
       this.loadError = true;
     });
+  }
 
-    this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
-      this.loading = false;
-      if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
-      this.workloads = rows.map(r => ({
+  private applyRows(rows: any[] | null): void {
+    if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
+    this.workloads = rows.map(r => ({
         name: r.name,
         type: r.type as WorkloadType,
         namespace: r.namespace,
-        status: r.updating ? 'Updating' : r.status === 'Running' ? 'Healthy' : r.status === 'Scaled to 0' ? 'Completed' : 'Degraded',
+        status: workloadStatus(r),
         pods: r.readyText ?? '-',
         // API gives absolute usage (not %), so the bars stay empty and the raw value is shown
         cpu: 0,
@@ -206,9 +214,8 @@ export class KubernetesWorkloadComponent implements OnInit {
         age: r.age ?? '-',
         version: r.version ?? '-'
       }));
-      this.page = 1;
-      this.applyFilters();
-    });
+    this.page = 1;
+    this.applyFilters();
   }
 
   get totalPages(): number {

@@ -199,6 +199,8 @@ function buildTrend(cfg: TrendConfig): TrendChart {
   };
 }
 
+import { rowCount, summarizeWorkloads } from '../../../../services/k8s-counts.util';
+
 @Component({
   selector: 'app-kubernetes-clusters',
   standalone: true,
@@ -249,7 +251,11 @@ export class KubernetesClustersComponent implements OnInit {
   nodesAvailable = false;
   eventsUnavailable = false;
 
+  private namespaceRowCount: number | null = null;
+  private nodeRowCount: number | null = null;
+
   get nodeCount(): number | null {
+    if (this.nodeRowCount !== null) return this.nodeRowCount;
     if (this.clusterSummaryAvailable) return this.clusterSummary.totalNodes;
     return this.nodesAvailable ? this.podsPerNode.length : null;
   }
@@ -270,6 +276,7 @@ export class KubernetesClustersComponent implements OnInit {
   }
 
   get namespaceCount(): number | null {
+    if (this.namespaceRowCount !== null) return this.namespaceRowCount;
     return this.clusterSummaryAvailable ? this.clusterSummary.namespaces : null;
   }
 
@@ -383,6 +390,7 @@ export class KubernetesClustersComponent implements OnInit {
     this.clusterEvents = [];
     this.workloadSummaryAvailable = false;
     this.nodesAvailable = false;
+    this.namespaceRowCount = this.nodeRowCount = null;
     this.eventsUnavailable = false;
     this.updateClusterCharts(null);
     const range = 'Last 30 minutes';
@@ -393,6 +401,7 @@ export class KubernetesClustersComponent implements OnInit {
       chart: this.api.chartCluster(this.selectedCluster, range),
       nodes: this.api.tableNodes(this.selectedCluster, range),
       workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
+      namespacesTable: this.api.tableNamespaces(this.selectedCluster, range),
       events: this.api.tableClusterEvents(this.selectedCluster, range)
     }).subscribe(data => {
       this.loading = false;
@@ -425,6 +434,13 @@ export class KubernetesClustersComponent implements OnInit {
         podsFailed: data.workloads?.podsFailed ?? this.clusterSummary.podsFailed,
         namespaces: this.clusterSummary.namespaces
       };
+      const fromRows = summarizeWorkloads(data.workloadsTable);
+      if (fromRows) {
+        this.workloadSummary = { ...this.workloadSummary, ...fromRows };
+        this.workloadSummaryAvailable = true;
+      }
+      this.namespaceRowCount = rowCount(data.namespacesTable, null);
+      this.nodeRowCount = rowCount(data.nodes, null);
       this.updateClusterCharts(data.chart);
       this.updateConsumers(data.workloadsTable);
       this.updateNodes(data.nodes);

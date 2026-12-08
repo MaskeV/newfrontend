@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../services/export.service';
 import { K8sApiService, K8sInventoryCluster } from '../../../services/k8s-api.service';
 import { forkJoin } from 'rxjs';
+import { rowCount } from '../../../services/k8s-counts.util';
 
 type Cluster = K8sInventoryCluster;
 
@@ -49,6 +50,22 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
     this.loadClusters();
   }
 
+  /** Replaces the inventory totals with the numbers the cluster's own pages show. */
+  private alignCounts(cluster: Cluster): void {
+    const range = 'Last 30 minutes';
+    forkJoin({
+      namespaces: this.k8sApi.tableNamespaces(cluster.name, range),
+      workloads: this.k8sApi.tableWorkloads(cluster.name, range),
+      nodes: this.k8sApi.tableNodes(cluster.name, range),
+      pods: this.k8sApi.countWorkloads(cluster.name, range)
+    }).subscribe(data => {
+      cluster.namespaces = rowCount(data.namespaces, cluster.namespaces);
+      cluster.workloads = rowCount(data.workloads, cluster.workloads);
+      cluster.nodes = rowCount(data.nodes, cluster.nodes);
+      cluster.pods = data.pods?.totalPods ?? cluster.pods;
+    });
+  }
+
   loadClusters(): void {
     this.loading = true;
     this.loadError = '';
@@ -78,6 +95,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
           }
         });
         this.clusters = Array.from(clustersByName.values());
+        this.clusters.filter(c => structure?.[c.name]).forEach(c => this.alignCounts(c));
 
         const data = inventory;
         const s = data.summary ?? {};
