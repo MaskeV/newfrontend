@@ -75,10 +75,10 @@ export class KubernetesWorkloadComponent implements OnInit {
   loading = false;
   loadError = false;
   searchTerm = '';
-  summary: K8sWorkloadSummary | null = null;
 
   // ---- Summary data (replace with API data) ----
   totalWorkloads = 0;
+  summary: K8sWorkloadSummary | null = null;
 
   stats: StatCard[] = [];
 
@@ -146,20 +146,13 @@ export class KubernetesWorkloadComponent implements OnInit {
 
   /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
   load(): void {
-    this.clearCountData();
-    if (!this.selectedCluster) {
-      this.loading = false;
-      return;
-    }
+    if (!this.selectedCluster) return;
     this.loading = true;
     this.loadError = false;
+    this.summary = null;
 
     this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
-      if (!c) {
-        this.loading = false;
-        this.loadError = true;
-        return;
-      }
+      if (!c) { this.loadError = true; return; }
       this.summary = c;
       const total = num(c.totalWorkloads);
       this.totalWorkloads = total;
@@ -175,18 +168,17 @@ export class KubernetesWorkloadComponent implements OnInit {
       this.tabs = [{ label: 'All Types', type: null, count: total },
         ...this.typeStats.map(t => ({ label: t.label, type: t.type, count: t.count }))];
       this.donutSegments = this.buildDonut();
+      // workload statuses (same values as the table), not pod phases
+      const byStatus = c.byStatus ?? {};
       this.statusStats = [
-        { label: 'Healthy', count: num(c.byStatus?.['Healthy']), color: '#1fb85b' },
-        { label: 'Degraded', count: num(c.byStatus?.['Degraded']), color: '#ef3b3b' },
-        { label: 'Updating', count: num(c.byStatus?.['Updating']), color: '#8b5cf6' },
-        { label: 'Completed', count: num(c.byStatus?.['Completed']), color: '#94a3b8' }
+        { label: 'Healthy', count: num(byStatus['Healthy']), color: '#1fb85b' },
+        { label: 'Degraded', count: num(byStatus['Degraded']), color: '#ef3b3b' },
+        { label: 'Updating', count: num(byStatus['Updating']), color: '#8b5cf6' },
+        { label: 'Completed', count: num(byStatus['Completed']), color: '#94a3b8' }
       ];
       const palette = ['#2f6df6', '#1fb85b', '#f7941d', '#8b5cf6', '#cbd2df'];
       this.namespaces = (c.byNamespace ?? []).slice(0, 5)
         .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
-    }, () => {
-      this.loading = false;
-      this.loadError = true;
     });
 
     this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
@@ -196,7 +188,7 @@ export class KubernetesWorkloadComponent implements OnInit {
         name: r.name,
         type: r.type as WorkloadType,
         namespace: r.namespace,
-        status: r.updating ? 'Updating' : r.status === 'Running' ? 'Healthy' : r.status === 'Scaled to 0' ? 'Completed' : 'Degraded',
+        status: (['Healthy','Degraded','Updating','Completed'].includes(r.status) ? r.status : 'Degraded'),
         pods: r.readyText ?? '-',
         // API gives absolute usage (not %), so the bars stay empty and the raw value is shown
         cpu: 0,
@@ -337,6 +329,24 @@ export class KubernetesWorkloadComponent implements OnInit {
     return value >= 70 ? 'danger' : base;
   }
 
+  countDifference(total: number | null | undefined, count: number | null | undefined): number | '-' {
+    return total == null || count == null ? '-' : Math.max(total - count, 0);
+  }
+
+  countPercent(count: number | null | undefined, total: number | null | undefined): number | null {
+    return count == null || total == null || total <= 0
+      ? null
+      : Math.min(Math.max((count / total) * 100, 0), 100);
+  }
+
+  percentDash(percent: number | null | undefined): string {
+    return percent == null ? '0 100' : `${Math.min(Math.max(percent, 0), 100)} 100`;
+  }
+
+  formatPercent(percent: number | null | undefined): string {
+    return percent == null ? '-' : `${Math.round(percent)}%`;
+  }
+
   trackByName(_: number, workload: Workload): string {
     return workload.name;
   }
@@ -439,17 +449,6 @@ export class KubernetesWorkloadComponent implements OnInit {
     this.rows = filtered.slice(start, start + this.pageSize);
   }
 
-  private clearCountData(): void {
-    this.summary = null;
-    this.totalWorkloads = 0;
-    this.stats = [];
-    this.typeStats = [];
-    this.tabs = [];
-    this.statusStats = [];
-    this.namespaces = [];
-    this.donutSegments = [];
-  }
-
   hoveredType: WorkloadType | null = null;
 
   onSegmentHover(type: WorkloadType): void {
@@ -481,7 +480,7 @@ export class KubernetesWorkloadComponent implements OnInit {
     let travelled = 0;
 
     return this.typeStats.map(t => {
-      const length = this.totalWorkloads > 0 ? (t.count / this.totalWorkloads) * this.circumference : 0;
+      const length = (t.count / this.totalWorkloads) * this.circumference;
       const segment = {
         color: t.color,
         dash: `${Math.max(length - gap, 0)} ${this.circumference}`,
@@ -493,21 +492,5 @@ export class KubernetesWorkloadComponent implements OnInit {
       travelled += length;
       return segment;
     });
-  }
-
-  countPercent(count: number | null | undefined, total: number | null | undefined): number | null {
-    return count != null && total != null && total > 0 ? (count / total) * 100 : null;
-  }
-
-  countDifference(total: number | null | undefined, count: number | null | undefined): number | '-' {
-    return total != null && count != null ? total - count : '-';
-  }
-
-  percentDash(value: number | null | undefined): string {
-    return value == null ? '0 100' : `${value} 100`;
-  }
-
-  formatPercent(value: number | null | undefined): string {
-    return value == null ? '-' : `${Math.round(value)}%`;
   }
 }

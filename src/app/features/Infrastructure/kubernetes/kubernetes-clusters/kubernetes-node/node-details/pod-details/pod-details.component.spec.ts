@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { K8sApiService } from '../../../../../../../services/k8s-api.service';
+import { CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, readSeries, toMillicores } from '../../../../../../../services/k8s-data.util';
 import { PodDetailsComponent } from './pod-details.component';
 
 describe('PodDetailsComponent', () => {
@@ -75,6 +76,12 @@ describe('PodDetailsComponent', () => {
       'payments-api-123',
       'Last 30 minutes'
     );
+    expect(api.chartPod).toHaveBeenCalledWith(
+      'prod-cluster',
+      'payments',
+      'payments-api-123',
+      'Last 30 minutes'
+    );
     expect(component.containers).toHaveLength(1);
     expect(component.volumeMounts).toHaveLength(1);
     expect(component.podEvents).toHaveLength(1);
@@ -85,5 +92,76 @@ describe('PodDetailsComponent', () => {
     expect(component.networkOutgoing).toEqual([]);
     expect(component.xLabels).not.toContain('Invalid Date');
     expect(() => fixture.detectChanges()).not.toThrow();
+  });
+
+  it('uses the pod chart percentage basis and the backend breakdown fields', () => {
+    api.detailsPod.mockReturnValue(of({
+      status: 'Running',
+      cpu: { requestCores: 1, limitCores: 2, usageCores: 0.5 },
+      memory: { requestBytes: 100, limitBytes: 200, workingSetBytes: 120 },
+      breakdown: {
+        cpu: {
+          podUsageMillicores: 50,
+          otherMillicores: 10,
+          containers: [{ container: 'api', usageMillicores: 40, sharePct: 80 }]
+        },
+        memory: {
+          composition: [
+            { label: 'Anonymous memory', bytes: 60, pct: 60 },
+            { label: 'Active file cache', bytes: 30, pct: 30 },
+            { label: 'Inactive file cache', bytes: 10, pct: 10 }
+          ]
+        },
+        filesystem: {
+          writableLayerBytes: 2 * 1024 ** 3,
+          logsBytes: 1 * 1024 ** 3,
+          volumesUsedBytes: 1 * 1024 ** 3,
+          totalBytes: 4 * 1024 ** 3
+        }
+      }
+    }));
+    api.chartPod.mockReturnValue(of({
+      cpuDefaultBasis: 'limit',
+      memoryDefaultBasis: 'limit',
+      cpuRequestCores: 1,
+      cpuLimitCores: 2,
+      memoryRequestBytes: 100,
+      memoryLimitBytes: 200,
+      series: [{
+        time_bucket: '202612071334',
+        cpu_pct_of_request: null,
+        cpu_pct_of_limit: 25,
+        memory_pct_of_request: 60,
+        memory_pct_of_limit: 30
+      }]
+    }));
+
+    component.ngOnInit();
+
+    expect(component.cpuUsageSeries).toEqual([25]);
+    expect(component.memUsageSeries).toEqual([30]);
+    expect(component.cpuBasisLabel).toBe('limit');
+    expect(component.memBasisLabel).toBe('limit');
+    expect(component.cpuRequestsLine).toBe(50);
+    expect(component.cpuLimitsLine).toBe(100);
+    expect(component.memRequestsLine).toBe(50);
+    expect(component.memLimitsLine).toBe(100);
+    expect(component.cpuBreakdown.map(segment => segment.label)).toEqual(['api', 'Other pod usage']);
+    expect(component.cpuBreakdown[0].pct).toBe(80);
+    expect(component.memBreakdown.map(segment => segment.pct)).toEqual([60, 30, 10]);
+    expect(component.filesystemBreakdown.map(segment => segment.pct)).toEqual([50, 25, 25]);
+  });
+
+  it('converts nanocore chart samples to millicores without changing core or millicore values', () => {
+    const points = readSeries(
+      [{ time_bucket: '202612071334', cpu_usage_nanocores: 19_028_800 }],
+      CPU_ABSOLUTE_NAMES,
+      CPU_ABSOLUTE_PATTERN,
+      toMillicores
+    );
+
+    expect(points[0].value).toBeCloseTo(19.0288);
+    expect(toMillicores(0.0190288, 'cpu_usage_cores')).toBeCloseTo(19.0288);
+    expect(toMillicores(19.0288, 'cpu_usage_millicores')).toBe(19.0288);
   });
 });

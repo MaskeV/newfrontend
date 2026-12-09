@@ -10,6 +10,7 @@ import {
   K8S_TIME_RANGES,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
+import { asRecord, asRows, axisTicks, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -472,8 +473,8 @@ export class NodeDetailsComponent implements OnInit {
   }
 
   private buildCharts(response: any): Chart[] {
-    const series = response?.series ?? response?.serviceResponse?.series;
-    const points = Array.isArray(series) ? series : [];
+    const payload = asRecord(asRecord(response)['serviceResponse'] ?? response);
+    const points = asRows(payload['series']);
     const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1): Chart | null => {
       const rows = points.filter((point: any) => typeof point[field] === 'number');
       if (!rows.length) return null;
@@ -502,6 +503,62 @@ export class NodeDetailsComponent implements OnInit {
     ];
     const networkTx = make('Network transmit (MiB/s)', 'network', '#22b8cf', 'network_tx_bytes_per_sec', '', 1024 ** 2);
     if (networkTx) charts.splice(4, 0, networkTx);
+
+    const latest = (names: string[], pattern: RegExp): number | null => {
+      const values = readSeries(points, names, pattern);
+      return values.length ? values[values.length - 1].value : null;
+    };
+    const addReferenceLines = (
+      chart: Chart | null,
+      references: { name: string; color: string; value: number | null }[]
+    ): void => {
+      if (!chart) return;
+      references
+        .forEach(reference => {
+          if (reference.value === null) return;
+          chart.series.push({
+            name: reference.name,
+            color: reference.color,
+            dash: true,
+            data: Array(chart.series[0].data.length).fill(reference.value)
+          });
+        });
+      if (chart.series.length > 1) {
+        chart.max = niceMax(chart.series.flatMap(item => item.data), 100);
+        chart.ticks = axisTicks(chart.max);
+        this.buildChart(chart);
+      }
+    };
+
+    addReferenceLines(charts[0], [
+      {
+        name: 'CPU Requests',
+        color: '#a855f7',
+        value: pickNumber(payload, 'cpuRequestLinePct', 'cpuRequestsPct')
+          ?? latest(['cpu_requests_pct_of_allocatable'], /^cpu_requests?.*pct/i)
+      },
+      {
+        name: 'CPU Limits',
+        color: '#3b82f6',
+        value: pickNumber(payload, 'cpuLimitLinePct', 'cpuLimitsPct')
+          ?? latest(['cpu_limits_pct_of_allocatable'], /^cpu_limits?.*pct/i)
+      }
+    ]);
+    addReferenceLines(charts[1], [
+      {
+        name: 'Memory Requests',
+        color: '#a855f7',
+        value: pickNumber(payload, 'memoryRequestLinePct', 'memoryRequestsPct')
+          ?? latest(['memory_requests_pct_of_allocatable'], /^memory_requests?.*pct/i)
+      },
+      {
+        name: 'Memory Limits',
+        color: '#3b82f6',
+        value: pickNumber(payload, 'memoryLimitLinePct', 'memoryLimitsPct')
+          ?? latest(['memory_limits_pct_of_allocatable'], /^memory_limits?.*pct/i)
+      }
+    ]);
+
     return charts.filter((chart): chart is Chart => chart !== null);
   }
 

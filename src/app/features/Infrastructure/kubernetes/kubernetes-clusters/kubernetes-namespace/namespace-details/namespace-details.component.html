@@ -17,7 +17,8 @@
                 {{ c.title }}
             </span>
         </div>
-        <div class="lc">
+        <p class="k8s-empty" *ngIf="!c.series.length">No samples returned for this time range.</p>
+        <div class="lc" *ngIf="c.series.length">
             <div class="lc-y"><span *ngFor="let y of c.y">{{ y }}</span></div>
             <div class="lc-plot" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave(c)">
 
@@ -79,7 +80,8 @@
                 {{ d.title }}
             </span>
         </div>
-        <div class="donut-body">
+        <p class="k8s-empty" *ngIf="!d.segs.length">No data returned.</p>
+        <div class="donut-body" *ngIf="d.segs.length">
             <div class="donut">
                 <svg viewBox="0 0 100 100">
                     <circle class="dn-track" cx="50" cy="50" r="40" />
@@ -175,6 +177,9 @@
         </div>
     </section>
 
+    <p class="k8s-empty" *ngIf="loading" role="status">Loading namespace data…</p>
+    <p class="k8s-empty" *ngIf="unavailableSections.length" role="status">Data unavailable for: {{ unavailableSections.join(', ') }}.</p>
+
     <!-- Summary cards -->
     <section class="stats">
         <div class="stat" *ngFor="let s of stats">
@@ -199,19 +204,7 @@
         <div class="ra-head">
             <div>
                 <h2>Resource analysis</h2>
-                <p>Namespace resource usage as a percentage of cluster allocatable resources.</p>
-            </div>
-            <div class="ra-ctrl">
-                <label for="nsd-view">View as</label>
-                <select id="nsd-view" class="sel w-view">
-                    <option>% of allocatable</option>
-                    <option>Absolute values</option>
-                </select>
-                <select class="sel w-agg" aria-label="Aggregation">
-                    <option>No aggregation</option>
-                    <option>Average</option>
-                    <option>Maximum</option>
-                </select>
+                <p>Namespace resource usage over the last 30 minutes.</p>
             </div>
         </div>
 
@@ -294,8 +287,9 @@
                             <td>{{ w.cpu }}</td>
                             <td>{{ w.mem }}</td>
                             <td>{{ w.age }}</td>
-                            <td><span class="st"><ng-container *ngTemplateOutlet="ok"></ng-container> {{ w.status }}</span></td>
+                            <td><span class="st"><ng-container *ngIf="w.ok"><ng-container *ngTemplateOutlet="ok"></ng-container></ng-container> {{ w.status }}</span></td>
                         </tr>
+                        <tr *ngIf="!pagedWorkloads.length"><td colspan="7" class="k8s-empty">No workloads found.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -389,6 +383,7 @@
                             <td>{{ s.ports }}</td>
                             <td>{{ s.age }}</td>
                         </tr>
+                        <tr *ngIf="!pagedServices.length"><td colspan="6" class="k8s-empty">No services found.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -480,12 +475,13 @@
                     <tbody>
                         <tr *ngFor="let p of pagedPvcs">
                             <td><a class="lnk" href="javascript:void(0)">{{ p.name }}</a></td>
-                            <td class="good">{{ p.status }}</td>
+                            <td [class.good]="p.status === 'Bound'">{{ p.status }}</td>
                             <td>{{ p.capacity }}</td>
                             <td>{{ p.used }}</td>
                             <td>{{ p.storageClass }}</td>
                             <td>{{ p.age }}</td>
                         </tr>
+                        <tr *ngIf="!pagedPvcs.length"><td colspan="6" class="k8s-empty">No persistent volume claims found.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -576,6 +572,7 @@
                             <td>{{ q.used }}</td>
                             <td>{{ q.hard }}</td>
                         </tr>
+                        <tr *ngIf="!pagedQuotas.length"><td colspan="4" class="k8s-empty">No quotas found.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -667,6 +664,7 @@
                             <td>{{ e.reason }}</td>
                             <td class="msg" [title]="e.message">{{ e.message }}</td>
                         </tr>
+                        <tr *ngIf="!pagedEvents.length"><td colspan="4" class="k8s-empty">No events found.</td></tr>
                     </tbody>
                 </table>
             </div>
@@ -752,6 +750,7 @@
                             <td class="nowrap">{{ l.time }}</td>
                             <td class="code">{{ l.msg }}</td>
                         </tr>
+                        <tr *ngIf="!pagedLogs.length"><td colspan="2" class="k8s-empty">No logs found.</td></tr>
                     </tbody>
                 </table>
             </div>

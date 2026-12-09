@@ -7,9 +7,12 @@ import {
   dash,
   getK8sChartTickIndexes,
   K8S_TIME_RANGES,
-  K8sApiService,
-  parseK8sTimeBucket
+  K8sApiService
 } from '../../../../../../../services/k8s-api.service';
+import {
+  asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, MEM_ABSOLUTE_NAMES,
+  MEM_ABSOLUTE_PATTERN, niceMax, numberOf, readSeries, round, toMbps, toMiB, toMillicores
+} from '../../../../../../../services/k8s-data.util';
 
 interface Container {
   name: string;
@@ -105,7 +108,6 @@ export class PodDetailsComponent implements OnInit {
       const details: any = data.details || {};
       const cpu = details.cpu || {};
       const memory = details.memory || {};
-      const filesystem = details.filesystem || {};
       const format = (value: unknown, suffix = '') =>
         typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
       const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
@@ -140,17 +142,61 @@ export class PodDetailsComponent implements OnInit {
         status: dash(details.status)
       };
       this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: range };
-      this.cpuBreakdown = this.breakdown(cpu.usageCores, cpu.requestCores, 'mCores');
-      this.cpuBreakdownCenter = {
-        value: typeof cpu.usageCores === 'number' ? format(cpu.usageCores * 1000) : '-',
-        unit: 'mCores',
-        pct: typeof cpu.usagePctOfRequest === 'number' ? `(${format(cpu.usagePctOfRequest, '%')})` : ''
+      const containerRows = asRows(data.containers);
+      const sumOf = (key: string) => {
+        const values = containerRows.map(row => numberOf(row[key])).filter((v): v is number => v !== null);
+        return values.length ? values.reduce((a, b) => a + b, 0) : null;
       };
-      this.memBreakdown = this.breakdown(memory.workingSetBytes, memory.requestBytes, 'MiB');
+      // Pod-level usage can be missing while the container rows have it.
+      const cpuUsed = numberOf(cpu.usageCores) !== null ? cpu.usageCores * 1000 : sumOf('cpuMillicores');
+      const memUsed = numberOf(memory.workingSetBytes) ?? sumOf('memoryBytes');
+      const cpuRef = this.reference(cpu.requestCores, cpu.limitCores, 1000);
+      const memRef = this.reference(memory.requestBytes, memory.limitBytes, 1);
+      const millicores = (v: number) => `${round(v)} mCores`;
+      const podBreakdown = details.breakdown || {};
+      const cpuBreakdown = podBreakdown.cpu || {};
+      const cpuContainerSegments = (Array.isArray(cpuBreakdown.containers) ? cpuBreakdown.containers : [])
+        .filter((row: any) => numberOf(row.sharePct) !== null)
+        .map((row: any, index: number) => ({
+          label: dash(row.container),
+          value: `${millicores(numberOf(row.usageMillicores) ?? 0)} (${round(row.sharePct)}%)`,
+          pct: Math.max(0, numberOf(row.sharePct) ?? 0),
+          color: ['#2E6BE6', '#22A06B', '#F97316', '#7C3AED', '#16A0AE'][index % 5]
+        }));
+      const cpuOther = numberOf(cpuBreakdown.otherMillicores);
+      if (cpuOther !== null && cpuOther > 0) {
+        const podUsage = numberOf(cpuBreakdown.podUsageMillicores);
+        cpuContainerSegments.push({
+          label: 'Other pod usage',
+          value: millicores(cpuOther),
+          pct: podUsage && podUsage > 0 ? Math.max(0, Math.min(100, cpuOther / podUsage * 100)) : 0,
+          color: '#D9E2EC'
+        });
+      }
+      this.cpuBreakdown = cpuContainerSegments.length ? cpuContainerSegments : this.breakdown(cpuUsed, cpuRef, millicores);
+      this.cpuBreakdownTitle = this.breakdownTitle('CPU Breakdown', this.cpuBreakdown);
+      this.cpuBreakdownCenter = {
+        value: numberOf(cpuBreakdown.podUsageMillicores) === null
+          ? cpuUsed === null ? '-' : String(round(cpuUsed))
+          : String(round(cpuBreakdown.podUsageMillicores)),
+        unit: 'mCores',
+        pct: cpuUsed !== null && cpuRef ? `(${round(cpuUsed / cpuRef.value * 100)}% of ${cpuRef.label})` : ''
+      };
+      const memoryComposition = Array.isArray(podBreakdown.memory?.composition) ? podBreakdown.memory.composition : [];
+      this.memBreakdown = memoryComposition
+        .filter((slice: any) => numberOf(slice.pct) !== null && numberOf(slice.bytes) !== null)
+        .map((slice: any, index: number) => ({
+          label: dash(slice.label),
+          value: `${formatBytes(slice.bytes)} (${round(slice.pct)}%)`,
+          pct: Math.max(0, numberOf(slice.pct) ?? 0),
+          color: ['#2E6BE6', '#22A06B', '#F97316'][index % 3]
+        }));
+      if (!this.memBreakdown.length) this.memBreakdown = this.breakdown(memUsed, memRef, formatBytes);
+        this.memBreakdownTitle = this.breakdownTitle('Memory Breakdown', this.memBreakdown);
       this.memBreakdownCenter = {
-        value: typeof memory.workingSetBytes === 'number' ? bytes(memory.workingSetBytes) : '-',
-        unit: '',
-        pct: typeof memory.usagePctOfRequest === 'number' ? `(${format(memory.usagePctOfRequest, '%')})` : ''
+        value: memUsed === null ? '-' : formatBytes(memUsed).split(' ')[0],
+        unit: memUsed === null ? '' : formatBytes(memUsed).split(' ')[1],
+        pct: memUsed !== null && memRef ? `(${round(memUsed / memRef.value * 100)}% of ${memRef.label})` : ''
       };
 
       const chart: any = data.chart || {};
@@ -159,61 +205,108 @@ export class PodDetailsComponent implements OnInit {
       const series = (field: string) => points
         .filter(point => typeof point[field] === 'number' && Number.isFinite(point[field]))
         .map(point => point[field] as number);
-      const latestPoint = points[points.length - 1] || {};
-      const usedBytes = typeof filesystem.usedBytes === 'number'
-        ? filesystem.usedBytes
-        : latestPoint.filesystem_used_bytes;
-      const capacityBytes = typeof filesystem.capacityBytes === 'number'
-        ? filesystem.capacityBytes
-        : latestPoint.filesystem_capacity_bytes;
-      const reportedFilesystemPct = typeof filesystem.usedPct === 'number'
-        ? filesystem.usedPct
-        : latestPoint.filesystem_used_pct;
-      if (typeof usedBytes === 'number' && Number.isFinite(usedBytes) &&
-          typeof capacityBytes === 'number' && Number.isFinite(capacityBytes) && capacityBytes > 0) {
-        const usedPct = Math.max(0, Math.min(100, usedBytes / capacityBytes * 100));
-        this.filesystemBreakdown = [
-          { label: 'Used', value: `${bytes(usedBytes, 'GiB')} (${format(usedPct, '%')})`, pct: usedPct, color: '#2E6BE6' },
-          { label: 'Available', value: bytes(Math.max(0, capacityBytes - usedBytes), 'GiB'), pct: 100 - usedPct, color: '#D9E2EC' }
-        ];
-        this.filesystemCenter = {
-          value: bytes(capacityBytes, 'GiB').replace(' GiB', ''),
-          unit: 'GiB',
-          pct: `(${format(usedPct, '%')})`
-        };
-      } else if (typeof reportedFilesystemPct === 'number' && Number.isFinite(reportedFilesystemPct)) {
-        const usedPct = Math.max(0, Math.min(100, reportedFilesystemPct));
-        this.filesystemBreakdown = [
-          { label: 'Used', value: format(usedPct, '%'), pct: usedPct, color: '#2E6BE6' },
-          { label: 'Available', value: format(100 - usedPct, '%'), pct: 100 - usedPct, color: '#D9E2EC' }
-        ];
-        this.filesystemCenter = { value: '-', unit: '', pct: `(${format(usedPct, '%')})` };
-      } else {
-        this.filesystemBreakdown = [];
-        this.filesystemCenter = { value: '-', unit: '', pct: '' };
+
+      const filesystemBreakdown = podBreakdown.filesystem || {};
+      const filesystemParts = [
+        { label: 'Writable layer', bytes: numberOf(filesystemBreakdown.writableLayerBytes), color: '#2E6BE6' },
+        { label: 'Container logs', bytes: numberOf(filesystemBreakdown.logsBytes), color: '#22A06B' },
+        { label: 'Volumes', bytes: numberOf(filesystemBreakdown.volumesUsedBytes), color: '#F97316' }
+      ].filter(part => part.bytes !== null);
+      const filesystemTotal = numberOf(filesystemBreakdown.totalBytes) ??
+        filesystemParts.reduce((total, part) => total + (part.bytes ?? 0), 0);
+      this.filesystemBreakdown = filesystemTotal > 0
+        ? filesystemParts.map(part => ({
+          label: part.label,
+          value: `${bytes(part.bytes, 'GiB')} (${format((part.bytes ?? 0) / filesystemTotal * 100, '%')})`,
+          pct: Math.max(0, Math.min(100, (part.bytes ?? 0) / filesystemTotal * 100)),
+          color: part.color
+        }))
+        : [];
+      if (!this.filesystemBreakdown.length) {
+        const latestPoint = points[points.length - 1] || {};
+        const legacyFilesystem = details.filesystem || {};
+        const usedBytes = numberOf(legacyFilesystem.usedBytes) ?? numberOf(latestPoint.filesystem_used_bytes);
+        const capacityBytes = numberOf(legacyFilesystem.capacityBytes) ?? numberOf(latestPoint.filesystem_capacity_bytes);
+        const reportedPct = numberOf(legacyFilesystem.usedPct) ?? numberOf(latestPoint.filesystem_used_pct);
+        if (usedBytes !== null && capacityBytes !== null && capacityBytes > 0) {
+          const usedPct = Math.max(0, Math.min(100, usedBytes / capacityBytes * 100));
+          this.filesystemBreakdown = [
+            { label: 'Used', value: `${bytes(usedBytes, 'GiB')} (${format(usedPct, '%')})`, pct: usedPct, color: '#2E6BE6' },
+            { label: 'Available', value: bytes(Math.max(0, capacityBytes - usedBytes), 'GiB'), pct: 100 - usedPct, color: '#D9E2EC' }
+          ];
+        } else if (reportedPct !== null) {
+          const usedPct = Math.max(0, Math.min(100, reportedPct));
+          this.filesystemBreakdown = [
+            { label: 'Used', value: format(usedPct, '%'), pct: usedPct, color: '#2E6BE6' },
+            { label: 'Available', value: format(100 - usedPct, '%'), pct: 100 - usedPct, color: '#D9E2EC' }
+          ];
+        }
       }
-      this.cpuUsageSeries = series('cpu_pct_of_request');
-      this.memUsageSeries = series('memory_pct_of_request');
-      this.networkIncoming = series('network_rx_bytes_per_sec').map(value => value * 8 / 1e6);
-      this.networkOutgoing = series('network_tx_bytes_per_sec').map(value => value * 8 / 1e6);
-      this.xLabels = getK8sChartTickIndexes(points.length).map(index =>
-        parseK8sTimeBucket(points[index].time_bucket)
-          ?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '-'
-      );
-      this.cpuRequestsLine = typeof chart.cpuRequestCores === 'number' ? 100 : null;
-      this.cpuLimitsLine = typeof chart.cpuLimitLinePct === 'number' ? chart.cpuLimitLinePct : null;
-      this.memRequestsLine = typeof chart.memoryRequestBytes === 'number' ? 100 : null;
-      this.memLimitsLine = typeof chart.memoryLimitLinePct === 'number' ? chart.memoryLimitLinePct : null;
+      this.filesystemCenter = filesystemTotal > 0
+        ? { value: bytes(filesystemTotal, 'GiB').replace(' GiB', ''), unit: 'GiB', pct: 'Used' }
+        : this.filesystemBreakdown.length === 2 && this.filesystemBreakdown[0].label === 'Used'
+          ? {
+            value: '-',
+            unit: '',
+            pct: `(${format(this.filesystemBreakdown[0].pct, '%')})`
+          }
+          : { value: '-', unit: '', pct: '' };
+      this.filesystemBreakdownTitle = this.breakdownTitle('Filesystem Breakdown', this.filesystemBreakdown);
+
+      const rows = asRows(chartSeries);
+      const basis = (preferred: unknown, request: unknown, limit: unknown): 'request' | 'limit' | null => {
+        if (preferred === 'request' || preferred === 'limit') return preferred;
+        if ((numberOf(request) ?? 0) > 0) return 'request';
+        if ((numberOf(limit) ?? 0) > 0) return 'limit';
+        return null;
+      };
+      const usage = (
+        resource: 'cpu' | 'memory',
+        preferredBasis: unknown,
+        request: unknown,
+        limit: unknown,
+        names: string[],
+        pattern: RegExp,
+        scale: (v: number, key: string) => number,
+        unit: string
+      ) => {
+        const selectedBasis = basis(preferredBasis, request, limit);
+        const candidateBases: ('request' | 'limit')[] = selectedBasis
+          ? [selectedBasis, selectedBasis === 'request' ? 'limit' : 'request']
+          : ['request', 'limit'];
+        for (const candidate of candidateBases) {
+          const pct = readSeries(rows, [`${resource}_pct_of_${candidate}`]);
+          if (pct.length) return { unit: '%', basis: candidate, points: pct };
+        }
+        return { unit, basis: null, points: readSeries(rows, names, pattern, scale) };
+      };
+      const cpuUsage = usage('cpu', chart.cpuDefaultBasis, chart.cpuRequestCores, chart.cpuLimitCores,
+        CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores');
+      const memUsage = usage('memory', chart.memoryDefaultBasis, chart.memoryRequestBytes, chart.memoryLimitBytes,
+        MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB');
+      this.cpuUnit = cpuUsage.unit;
+      this.memUnit = memUsage.unit;
+      this.cpuBasisLabel = cpuUsage.basis ?? '';
+      this.memBasisLabel = memUsage.basis ?? '';
+      this.cpuUsageSeries = cpuUsage.points.map(p => round(p.value));
+      this.memUsageSeries = memUsage.points.map(p => round(p.value));
+      this.networkIncoming = series('network_rx_bytes_per_sec').map(toMbps);
+      this.networkOutgoing = series('network_tx_bytes_per_sec').map(toMbps);
+      this.xLabels = getK8sChartTickIndexes(points.length).map(index => formatClock(points[index].time_bucket));
+      this.cpuRequestsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'request');
+      this.cpuLimitsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'limit');
+      this.memRequestsLine = this.referenceLine(this.memUnit, this.memBasisLabel, chart.memoryRequestBytes, chart.memoryLimitBytes, 'request');
+      this.memLimitsLine = this.referenceLine(this.memUnit, this.memBasisLabel, chart.memoryRequestBytes, chart.memoryLimitBytes, 'limit');
       this.chartHover.cpu.requests = this.cpuRequestsLine ?? 0;
       this.chartHover.cpu.limits = this.cpuLimitsLine ?? 0;
       this.chartHover.mem.requests = this.memRequestsLine ?? 0;
       this.chartHover.mem.limits = this.memLimitsLine ?? 0;
-      this.cpuYMax = this.axisMax(this.cpuUsageSeries, this.cpuLimitsLine);
-      this.memYMax = this.axisMax(this.memUsageSeries, this.memLimitsLine);
-      this.cpuYTicks = this.axisTicks(this.cpuYMax);
-      this.memYTicks = this.axisTicks(this.memYMax);
-      this.networkYMax = this.axisMax([...this.networkIncoming, ...this.networkOutgoing]);
-      this.networkYTicks = this.axisTicks(this.networkYMax);
+      this.cpuYMax = niceMax([...this.cpuUsageSeries, this.cpuLimitsLine ?? 0], this.cpuUnit === '%' ? 100 : 0);
+      this.memYMax = niceMax([...this.memUsageSeries, this.memLimitsLine ?? 0], this.memUnit === '%' ? 100 : 0);
+      this.cpuYTicks = axisTicks(this.cpuYMax);
+      this.memYTicks = axisTicks(this.memYMax);
+      this.networkYMax = niceMax([...this.networkIncoming, ...this.networkOutgoing]);
+      this.networkYTicks = axisTicks(this.networkYMax);
 
       this.containers = (data.containers || []).map((row: any) => ({
         name: dash(row.name), image: dash(row.image), state: dash(row.state),
@@ -237,24 +330,48 @@ export class PodDetailsComponent implements OnInit {
     });
   }
 
-  private breakdown(used: unknown, requested: unknown, unit: 'mCores' | 'MiB'): DonutSegment[] {
-    if (typeof used !== 'number' || typeof requested !== 'number' || requested <= 0) return [];
-    const usedValue = unit === 'mCores' ? used * 1000 : used / (1024 ** 2);
-    const totalValue = unit === 'mCores' ? requested * 1000 : requested / (1024 ** 2);
-    const usedPct = Math.max(0, Math.min(100, used / requested * 100));
+  /** What usage is compared against: the request, else the limit. */
+  private reference(request: unknown, limit: unknown, scale: number): { label: string; value: number } | null {
+    const r = numberOf(request);
+    if (r !== null && r > 0) return { label: 'request', value: r * scale };
+    const l = numberOf(limit);
+    return l !== null && l > 0 ? { label: 'limit', value: l * scale } : null;
+  }
+
+  private referenceLine(
+    unit: string,
+    basis: string,
+    request: unknown,
+    limit: unknown,
+    target: 'request' | 'limit'
+  ): number | null {
+    if (unit !== '%' || !basis) return null;
+    if (basis === target) {
+      const denominator = numberOf(target === 'request' ? request : limit);
+      return denominator !== null && denominator > 0 ? 100 : null;
+    }
+    return basis === 'request' ? this.percentOf(limit, request) : this.percentOf(request, limit);
+  }
+
+  private percentOf(numerator: unknown, denominator: unknown): number | null {
+    const n = numberOf(numerator);
+    const d = numberOf(denominator);
+    return n !== null && d !== null && d > 0 ? n / d * 100 : null;
+  }
+
+  private breakdownTitle(title: string, segments: DonutSegment[]): string {
+    const values = segments.map(segment => `${segment.label} (${segment.value})`).join(', ');
+    return values ? `${title}: ${values}` : `${title}: unavailable`;
+  }
+
+  private breakdown(used: number | null, ref: { label: string; value: number } | null, format: (v: number) => string): DonutSegment[] {
+    if (used === null) return [];
+    if (!ref) return [{ label: 'Used (no request or limit set)', value: format(used), pct: 100, color: '#2E6BE6' }];
+    const usedPct = Math.max(0, Math.min(100, used / ref.value * 100));
     return [
-      { label: 'Used', value: `${Number(usedValue.toFixed(2))} ${unit} (${Number(usedPct.toFixed(2))}%)`, pct: usedPct, color: '#2E6BE6' },
-      { label: 'Available within request', value: `${Number(Math.max(0, totalValue - usedValue).toFixed(2))} ${unit}`, pct: 100 - usedPct, color: '#D9E2EC' }
+      { label: 'Used', value: `${format(used)} (${round(usedPct)}%)`, pct: usedPct, color: '#2E6BE6' },
+      { label: `Available within ${ref.label}`, value: format(Math.max(0, ref.value - used)), pct: 100 - usedPct, color: '#D9E2EC' }
     ];
-  }
-
-  private axisMax(values: number[], reference: number | null = null): number {
-    const maximum = Math.max(0, ...values, reference ?? 0);
-    return Math.max(100, Math.ceil(maximum / 50) * 50);
-  }
-
-  private axisTicks(maximum: number): number[] {
-    return [0, maximum / 3, 2 * maximum / 3, maximum];
   }
 
   onBreadcrumbClick(crumb: string): void {
@@ -301,6 +418,10 @@ export class PodDetailsComponent implements OnInit {
   node = { name: '-', ip: '-' };
 
   // ---- Line chart series (values are % of allocated, plotted on a 0-360 scale) ----
+  cpuUnit = '%';
+  memUnit = '%';
+  cpuBasisLabel = 'request';
+  memBasisLabel = 'request';
   cpuUsageSeries: number[] = [];
   cpuRequestsLine: number | null = null;
   cpuLimitsLine: number | null = null;
@@ -411,12 +532,15 @@ export class PodDetailsComponent implements OnInit {
 
   // ---- Donuts ----
   cpuBreakdown: DonutSegment[] = [];
+  cpuBreakdownTitle = 'CPU Breakdown';
   cpuBreakdownCenter = { value: '-', unit: '', pct: '' };
 
   memBreakdown: DonutSegment[] = [];
+  memBreakdownTitle = 'Memory Breakdown';
   memBreakdownCenter = { value: '-', unit: '', pct: '' };
 
   filesystemBreakdown: DonutSegment[] = [];
+  filesystemBreakdownTitle = 'Filesystem Breakdown';
   filesystemCenter = { value: '-', unit: '', pct: '' };
 
   // ---- Containers table ----
@@ -639,21 +763,17 @@ export class PodDetailsComponent implements OnInit {
     if (!series.length) return '';
     return series
       .map((v, i) => {
-        const x = series.length === 1 ? width / 2 : (i * width) / (series.length - 1);
+        const x = series.length === 1 ? 0 : (i * width) / (series.length - 1);
         const y = height - (v / yMax) * height;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
+        // A single sample is drawn as a flat line so it is still visible.
+        return series.length === 1 ? `0,${y.toFixed(1)} ${width},${y.toFixed(1)}` : `${x.toFixed(1)},${y.toFixed(1)}`;
       })
       .join(' ');
   }
 
   buildAreaPath(series: number[], yMax: number, width = 500, height = 150): string {
-    if (!series.length) return '';
-    const pts = series.map((v, i) => {
-      const x = series.length === 1 ? width / 2 : (i * width) / (series.length - 1);
-      const y = height - (v / yMax) * height;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    });
-    return `M0,${height} L${pts.join(' L')} L${width},${height} Z`;
+    const line = this.buildPolyline(series, yMax, width, height);
+    return line ? `0,${height} ${line} ${width},${height}` : '';
   }
 
   lineY(value: number | null, yMax: number, height = 150): number {

@@ -161,19 +161,15 @@
             <div class="section-header">
                 <div>
                     <h2>Resource analysis</h2>
-                    <p class="section-subtitle">Pod resource usage as a percentage of container requests.</p>
+                    <p class="section-subtitle">Pod resource usage over time, shown as a percentage of the selected request or limit when available.</p>
                 </div>
-                <div class="section-controls">
-                    <span class="control-label">View as</span>
-                    <button class="dropdown-btn small">% of allocated <span class="chev">▾</span></button>
-                    <button class="dropdown-btn small">No aggregation <span class="chev">▾</span></button>
-                </div>
+                
             </div>
 
             <div class="charts-row">
                 <!-- CPU Usage chart -->
                 <div class="chart-box">
-                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage (% of request)</div>
+                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage {{ cpuUnit === '%' ? '(% of ' + cpuBasisLabel + ')' : '(' + cpuUnit + ')' }}</div>
                     <p *ngIf="cpuUsageSeries.length === 0" class="data-unavailable">CPU chart data unavailable.</p>
                     <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'cpu')" (mouseleave)="onChartMouseLeave()">
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
@@ -183,17 +179,17 @@
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #2563eb;"></span>
                                 <span class="tooltip-metric">CPU usage</span>
-                                <span class="tooltip-value">{{ chartHover.cpu.usage }}%</span>
+                                <span class="tooltip-value">{{ chartHover.cpu.usage }} {{ cpuUnit }}</span>
                             </div>
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #a855f7;"></span>
                                 <span class="tooltip-metric">CPU requests</span>
-                                <span class="tooltip-value">{{ chartHover.cpu.requests }}%</span>
+                                <span class="tooltip-value">{{ cpuRequestsLine === null ? "-" : chartHover.cpu.requests + "%" }}</span>
                             </div>
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #ec4899;"></span>
                                 <span class="tooltip-metric">CPU limits</span>
-                                <span class="tooltip-value">{{ chartHover.cpu.limits }}%</span>
+                                <span class="tooltip-value">{{ cpuLimitsLine === null ? "-" : chartHover.cpu.limits + "%" }}</span>
                             </div>
                         </div>
 
@@ -219,13 +215,13 @@
                         </svg>
                     </div>
                     <div class="y-labels">
-                        <span *ngFor="let t of cpuYTicks.slice().reverse()">{{ t }} %</span>
+                        <span *ngFor="let t of cpuYTicks.slice().reverse()">{{ t }} {{ cpuUnit }}</span>
                     </div>
                     <div class="x-labels">
                         <span *ngFor="let l of xLabels">{{ l }}</span>
                     </div>
                     <div class="chart-legend">
-                        <span class="legend-item"><i class="dot blue-dot"></i>CPU usage (% of request)</span>
+                        <span class="legend-item"><i class="dot blue-dot"></i>CPU usage ({{ cpuUnit === '%' ? '% of ' + cpuBasisLabel : cpuUnit }})</span>
                         <span class="legend-item" *ngIf="cpuRequestsLine !== null"><i class="dash purple-dot"></i>CPU request reference</span>
                         <span class="legend-item" *ngIf="cpuLimitsLine !== null"><i class="dash pink-dot"></i>CPU limit</span>
                     </div>
@@ -233,7 +229,7 @@
 
                 <!-- Memory Usage chart -->
                 <div class="chart-box">
-                    <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Usage (% of request)</div>
+                    <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Usage {{ memUnit === '%' ? '(% of ' + memBasisLabel + ')' : '(' + memUnit + ')' }}</div>
                     <p *ngIf="memUsageSeries.length === 0" class="data-unavailable">Memory chart data unavailable.</p>
                     <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'mem')" (mouseleave)="onChartMouseLeave()">
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
@@ -243,17 +239,17 @@
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #16a34a;"></span>
                                 <span class="tooltip-metric">Memory usage</span>
-                                <span class="tooltip-value">{{ chartHover.mem.usage }}%</span>
+                                <span class="tooltip-value">{{ chartHover.mem.usage }} {{ memUnit }}</span>
                             </div>
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #a855f7;"></span>
                                 <span class="tooltip-metric">Memory requests</span>
-                                <span class="tooltip-value">{{ chartHover.mem.requests }}%</span>
+                                <span class="tooltip-value">{{ memRequestsLine === null ? "-" : chartHover.mem.requests + "%" }}</span>
                             </div>
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #ec4899;"></span>
                                 <span class="tooltip-metric">Memory limits</span>
-                                <span class="tooltip-value">{{ chartHover.mem.limits }}%</span>
+                                <span class="tooltip-value">{{ memLimitsLine === null ? "-" : chartHover.mem.limits + "%" }}</span>
                             </div>
                         </div>
 
@@ -279,13 +275,13 @@
                         </svg>
                     </div>
                     <div class="y-labels">
-                        <span *ngFor="let t of memYTicks.slice().reverse()">{{ t }} %</span>
+                        <span *ngFor="let t of memYTicks.slice().reverse()">{{ t }} {{ memUnit }}</span>
                     </div>
                     <div class="x-labels">
                         <span *ngFor="let l of xLabels">{{ l }}</span>
                     </div>
                     <div class="chart-legend">
-                        <span class="legend-item"><i class="dot green-dot"></i>Memory usage (% of request)</span>
+                        <span class="legend-item"><i class="dot green-dot"></i>Memory usage ({{ memUnit === '%' ? '% of ' + memBasisLabel : memUnit }})</span>
                         <span class="legend-item" *ngIf="memRequestsLine !== null"><i class="dash purple-dot"></i>Memory request reference</span>
                         <span class="legend-item" *ngIf="memLimitsLine !== null"><i class="dash pink-dot"></i>Memory limit</span>
                     </div>
@@ -302,8 +298,7 @@
                 </div>
                 <div class="donut-body">
                     <p *ngIf="cpuBreakdown.length === 0" class="data-unavailable">CPU breakdown is unavailable.</p>
-                    <div class="donut" [style.background]="conicGradient(cpuBreakdown)"
-                        [title]="'CPU Breakdown: Used (' + (cpuBreakdown[0]?.value || '-') + '), Available (' + (cpuBreakdown[1]?.value || '-') + ')'">
+                    <div class="donut" [style.background]="conicGradient(cpuBreakdown)" [title]="cpuBreakdownTitle">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ cpuBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ cpuBreakdownCenter.unit }}</div>
@@ -326,8 +321,7 @@
                 </div>
                 <div class="donut-body">
                     <p *ngIf="memBreakdown.length === 0" class="data-unavailable">Memory breakdown is unavailable.</p>
-                    <div class="donut" [style.background]="conicGradient(memBreakdown)"
-                        [title]="'Memory Breakdown: Used (' + (memBreakdown[0]?.value || '-') + '), Available (' + (memBreakdown[1]?.value || '-') + ')'">
+                    <div class="donut" [style.background]="conicGradient(memBreakdown)" [title]="memBreakdownTitle">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ memBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ memBreakdownCenter.unit }}</div>
@@ -346,12 +340,11 @@
 
             <div class="card donut-card">
                 <div class="section-header small-header">
-                    <div class="chart-title"><span class="chart-icon fs-i">▥</span> Filesystem Usage</div>
+                    <div class="chart-title"><span class="chart-icon fs-i">▥</span> Filesystem Usage Breakdown</div>
                     <p *ngIf="filesystemBreakdown.length === 0" class="data-unavailable">Pod filesystem metrics are unavailable.</p>
                 </div>
                 <div class="donut-body">
-                    <div class="donut" [style.background]="conicGradient(filesystemBreakdown)"
-                        [title]="'Filesystem Usage: Used (' + (filesystemBreakdown[0]?.value || '-') + '), Available (' + (filesystemBreakdown[1]?.value || '-') + ')'">
+                    <div class="donut" [style.background]="conicGradient(filesystemBreakdown)" [title]="filesystemBreakdownTitle">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ filesystemCenter.value }}</div>
                             <div class="donut-center-unit">{{ filesystemCenter.unit }}</div>

@@ -51,4 +51,36 @@ describe('NodeDetailsComponent', () => {
     expect(getK8sChartTickIndexes(11)).toEqual([0, 3, 5, 8, 10]);
     expect(getK8sChartTickIndexes(2)).toEqual([0, 1]);
   });
+
+  it('shows CPU and memory requests and limits as chart reference lines when reported', () => {
+    const charts = component['buildCharts']({
+      cpuRequestLinePct: 45,
+      cpuLimitLinePct: 120,
+      series: [
+        {
+          time_bucket: '202612071334',
+          cpu_pct_of_allocatable: 30,
+          memory_pct_of_allocatable: 40,
+          memory_requests_pct_of_allocatable: 55,
+          memory_limits_pct_of_allocatable: 110
+        },
+        {
+          time_bucket: '202612071335',
+          cpu_pct_of_allocatable: 35,
+          memory_pct_of_allocatable: 45,
+          memory_requests_pct_of_allocatable: 60,
+          memory_limits_pct_of_allocatable: 115
+        }
+      ]
+    });
+
+    expect(charts[0].series.map(series => series.name)).toEqual(['CPU Usage (% of allocatable)', 'CPU Requests', 'CPU Limits']);
+    expect(charts[0].series[1].data).toEqual([45, 45]);
+    expect(charts[0].series[2].data).toEqual([120, 120]);
+    expect(charts[1].series.map(series => series.name)).toEqual(['Memory Usage (% of allocatable)', 'Memory Requests', 'Memory Limits']);
+    expect(charts[1].series[1].data).toEqual([60, 60]);
+    expect(charts[1].series[2].data).toEqual([115, 115]);
+    expect(charts[0].max).toBeGreaterThanOrEqual(120);
+    expect(charts[1].max).toBeGreaterThanOrEqual(115);
+  });
 });
