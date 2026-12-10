@@ -110,10 +110,11 @@
                     </select>
                 </div>
                 <div class="custom-select">
-                    <select class="select w130" aria-label="Aggregation">
-                        <option>No aggregation</option>
-                        <option>Average</option>
-                        <option>Maximum</option>
+                    <select class="select w130" aria-label="Aggregation" [(ngModel)]="aggregation"
+                        (ngModelChange)="onAggregationChange()">
+                        <option value="none">No aggregation</option>
+                        <option value="avg">Average</option>
+                        <option value="max">Maximum</option>
                     </select>
                 </div>
             </div>

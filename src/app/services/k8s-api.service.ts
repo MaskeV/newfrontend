@@ -7,6 +7,13 @@ import { environment } from '../../environments/environment';
 /** Time range labels used by the Kubernetes pages' dropdowns. */
 export const K8S_TIME_RANGES = ['Last 15 minutes', 'Last 30 minutes', 'Last 1 hour', 'Last 6 hours', 'Last 24 hours'];
 
+export interface K8sDateRange {
+  st: string;
+  et: string;
+}
+
+export type K8sTimeRange = string | K8sDateRange;
+
 const RANGE_MINUTES: Record<string, number> = {
   'Last 15 minutes': 15,
   'Last 30 minutes': 30,
@@ -15,15 +22,17 @@ const RANGE_MINUTES: Record<string, number> = {
   'Last 24 hours': 1440,
 };
 
-/** yyyyMMddHHmm in the browser's local time (the backend parses it as Asia/Kolkata). */
+/** yyyyMMddHHmm values; the backend parses them as Asia/Kolkata. */
 function fmt(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-export function k8sRange(label: string): { st: string; et: string } {
+/** Convert a preset label or global date-picker range to the backend's st/et parameters. */
+export function k8sRange(range: K8sTimeRange): K8sDateRange {
+  if (typeof range !== 'string') return range;
   const et = new Date();
-  const st = new Date(et.getTime() - (RANGE_MINUTES[label] ?? 30) * 60000);
+  const st = new Date(et.getTime() - (RANGE_MINUTES[range] ?? 30) * 60000);
   return { st: fmt(st), et: fmt(et) };
 }
 
@@ -108,6 +117,7 @@ export interface K8sInventorySummary {
   alertingClusters?: number | null;
   criticalAlerts?: number | null;
   warningAlerts?: number | null;
+  normalAlerts?: number | null;
   resourcePressureClusters?: number | null;
   cpuPressureCount?: number | null;
   memoryPressureCount?: number | null;
@@ -183,52 +193,52 @@ export class K8sApiService {
   }
 
   /* ---------- counts ---------- */
-  countCluster(cluster: string, range: string) { return this.get<K8sClusterSummary>('count/cluster', { cluster, ...k8sRange(range) }); }
-  countNodes(cluster: string, range: string) { return this.get('count/nodes', { cluster, ...k8sRange(range) }); }
-  countNode(node: string, range: string) { return this.get('count/node', { node, ...k8sRange(range) }); }
-  countNamespaces(cluster: string, range: string) { return this.get('count/namespaces', { cluster, ...k8sRange(range) }); }
-  countNamespace(cluster: string, namespace: string, range: string) { return this.get('count/namespace', { cluster, namespace, ...k8sRange(range) }); }
-  countWorkloads(cluster: string, range: string, namespace?: string) { return this.get<K8sWorkloadSummary>('count/workloads', { cluster, namespace, ...k8sRange(range) }); }
-  countWorkload(cluster: string, namespace: string, kind: string, name: string, range: string) { return this.get('count/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
-  countPod(cluster: string, namespace: string, pod: string, range: string) { return this.get('count/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
+  countCluster(cluster: string, range: K8sTimeRange) { return this.get<K8sClusterSummary>('count/cluster', { cluster, ...k8sRange(range) }); }
+  countNodes(cluster: string, range: K8sTimeRange) { return this.get('count/nodes', { cluster, ...k8sRange(range) }); }
+  countNode(node: string, range: K8sTimeRange) { return this.get('count/node', { node, ...k8sRange(range) }); }
+  countNamespaces(cluster: string, range: K8sTimeRange) { return this.get('count/namespaces', { cluster, ...k8sRange(range) }); }
+  countNamespace(cluster: string, namespace: string, range: K8sTimeRange) { return this.get('count/namespace', { cluster, namespace, ...k8sRange(range) }); }
+  countWorkloads(cluster: string, range: K8sTimeRange, namespace?: string) { return this.get<K8sWorkloadSummary>('count/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  countWorkload(cluster: string, namespace: string, kind: string, name: string, range: K8sTimeRange) { return this.get('count/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
+  countPod(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get('count/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
 
   /* ---------- tables ---------- */
-  tableNodes(cluster: string, range: string) { return this.get<any[]>('table/nodes', { cluster, ...k8sRange(range) }); }
-  tableNamespaces(cluster: string, range: string) { return this.get<any[]>('table/namespaces', { cluster, ...k8sRange(range) }); }
-  tableTopWorkloads(cluster: string, range: string) { return this.get<any>('table/topWorkloads', { cluster, ...k8sRange(range) }); }
-  tableTopNamespaces(cluster: string, range: string) { return this.get<any>('table/topNamespaces', { cluster, ...k8sRange(range) }); }
-  tableClusterEvents(cluster: string, range: string) { return this.get<any[]>('table/clusterEvents', { cluster, ...k8sRange(range) }); }
-  tableNamespaceEvents(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/namespaceEvents', { cluster, namespace, ...k8sRange(range) }); }
-  tableQuotas(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/quotas', { cluster, namespace, ...k8sRange(range) }); }
-  tableWorkloads(cluster: string, range: string, namespace?: string) { return this.get<any[]>('table/workloads', { cluster, namespace, ...k8sRange(range) }); }
-  tableWorkloadPods(cluster: string, namespace: string, name: string, kind: string | undefined, range: string) { return this.get<any[]>('table/workloadPods', { cluster, namespace, name, kind, ...k8sRange(range) }); }
-  tableWorkloadServices(cluster: string, namespace: string, name: string, kind: string | undefined, range: string) { return this.get<any[]>('table/workloadServices', { cluster, namespace, name, kind, ...k8sRange(range) }); }
-  tableWorkloadEvents(cluster: string, namespace: string, name: string, kind: string | undefined, range: string) { return this.get<any[]>('table/workloadEvents', { cluster, namespace, name, kind, ...k8sRange(range) }); }
-  tableWorkloadLogs(cluster: string, namespace: string, name: string, kind: string | undefined, range: string, size?: number) { return this.get<any[]>('table/workloadLogs', { cluster, namespace, name, kind, size: size?.toString(), ...k8sRange(range) }); }
-  tableServices(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/services', { cluster, namespace, ...k8sRange(range) }); }
-  tableServiceDetails(cluster: string, namespace: string, service: string, range: string) { return this.get('table/serviceDetails', { cluster, namespace, service, ...k8sRange(range) }); }
-  tableServiceEvents(cluster: string, namespace: string, service: string, range: string) { return this.get<any[]>('table/serviceEvents', { cluster, namespace, service, ...k8sRange(range) }); }
-  tableServiceLogs(cluster: string, namespace: string, service: string, range: string, size?: number) { return this.get<any[]>('table/serviceLogs', { cluster, namespace, service, size: size?.toString(), ...k8sRange(range) }); }
-  tablePvcs(cluster: string, namespace: string, range: string) { return this.get<any[]>('table/pvcs', { cluster, namespace, ...k8sRange(range) }); }
-  tableContainers(cluster: string, namespace: string, pod: string, range: string) { return this.get<any[]>('table/containers', { cluster, namespace, pod, ...k8sRange(range) }); }
-  tablePodVolumes(cluster: string, namespace: string, pod: string, range: string) { return this.get<any[]>('table/podVolumes', { cluster, namespace, pod, ...k8sRange(range) }); }
-  tableLogs(cluster: string, namespace: string, pod: string | undefined, range: string, size?: number) { return this.get<any[]>('table/logs', { cluster, namespace, pod, size: size?.toString(), ...k8sRange(range) }); }
-  tablePods(node: string, range: string, namespace?: string) { return this.get<any[]>('table/pods', { node, namespace, ...k8sRange(range) }); }
-  tableNodeEvents(node: string, range: string) { return this.get<any[]>('table/nodeEvents', { node, ...k8sRange(range) }); }
-  tableNodeConditions(node: string, range: string) { return this.get<any[]>('table/nodeConditions', { node, ...k8sRange(range) }); }
-  tablePodEvents(cluster: string, namespace: string, pod: string, range: string) { return this.get<any[]>('table/podEvents', { cluster, namespace, pod, ...k8sRange(range) }); }
+  tableNodes(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/nodes', { cluster, ...k8sRange(range) }); }
+  tableNamespaces(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/namespaces', { cluster, ...k8sRange(range) }); }
+  tableTopWorkloads(cluster: string, range: K8sTimeRange) { return this.get<any>('table/topWorkloads', { cluster, ...k8sRange(range) }); }
+  tableTopNamespaces(cluster: string, range: K8sTimeRange) { return this.get<any>('table/topNamespaces', { cluster, ...k8sRange(range) }); }
+  tableClusterEvents(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/clusterEvents', { cluster, ...k8sRange(range) }); }
+  tableNamespaceEvents(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/namespaceEvents', { cluster, namespace, ...k8sRange(range) }); }
+  tableQuotas(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/quotas', { cluster, namespace, ...k8sRange(range) }); }
+  tableWorkloads(cluster: string, range: K8sTimeRange, namespace?: string) { return this.get<any[]>('table/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  tableWorkloadPods(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadPods', { cluster, namespace, name, kind, ...k8sRange(range) }); }
+  tableWorkloadServices(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadServices', { cluster, namespace, name, kind, ...k8sRange(range) }); }
+  tableWorkloadEvents(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadEvents', { cluster, namespace, name, kind, ...k8sRange(range) }); }
+  tableWorkloadLogs(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange, size?: number) { return this.get<any[]>('table/workloadLogs', { cluster, namespace, name, kind, size: size?.toString(), ...k8sRange(range) }); }
+  tableServices(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/services', { cluster, namespace, ...k8sRange(range) }); }
+  tableServiceDetails(cluster: string, namespace: string, service: string, range: K8sTimeRange) { return this.get('table/serviceDetails', { cluster, namespace, service, ...k8sRange(range) }); }
+  tableServiceEvents(cluster: string, namespace: string, service: string, range: K8sTimeRange) { return this.get<any[]>('table/serviceEvents', { cluster, namespace, service, ...k8sRange(range) }); }
+  tableServiceLogs(cluster: string, namespace: string, service: string, range: K8sTimeRange, size?: number) { return this.get<any[]>('table/serviceLogs', { cluster, namespace, service, size: size?.toString(), ...k8sRange(range) }); }
+  tablePvcs(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/pvcs', { cluster, namespace, ...k8sRange(range) }); }
+  tableContainers(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get<any[]>('table/containers', { cluster, namespace, pod, ...k8sRange(range) }); }
+  tablePodVolumes(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get<any[]>('table/podVolumes', { cluster, namespace, pod, ...k8sRange(range) }); }
+  tableLogs(cluster: string, namespace: string, pod: string | undefined, range: K8sTimeRange, size?: number) { return this.get<any[]>('table/logs', { cluster, namespace, pod, size: size?.toString(), ...k8sRange(range) }); }
+  tablePods(node: string, range: K8sTimeRange, namespace?: string) { return this.get<any[]>('table/pods', { node, namespace, ...k8sRange(range) }); }
+  tableNodeEvents(node: string, range: K8sTimeRange) { return this.get<any[]>('table/nodeEvents', { node, ...k8sRange(range) }); }
+  tableNodeConditions(node: string, range: K8sTimeRange) { return this.get<any[]>('table/nodeConditions', { node, ...k8sRange(range) }); }
+  tablePodEvents(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get<any[]>('table/podEvents', { cluster, namespace, pod, ...k8sRange(range) }); }
 
   /* ---------- details (page headers) ---------- */
-  detailsNamespace(cluster: string, namespace: string, range: string) { return this.get('details/namespace', { cluster, namespace, ...k8sRange(range) }); }
-  detailsPod(cluster: string, namespace: string, pod: string, range: string) { return this.get('details/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
-  detailsNode(node: string, range: string) { return this.get('details/node', { node, ...k8sRange(range) }); }
-  detailsWorkload(cluster: string, namespace: string, kind: string, name: string, range: string) { return this.get('details/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
+  detailsNamespace(cluster: string, namespace: string, range: K8sTimeRange) { return this.get('details/namespace', { cluster, namespace, ...k8sRange(range) }); }
+  detailsPod(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get('details/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
+  detailsNode(node: string, range: K8sTimeRange) { return this.get('details/node', { node, ...k8sRange(range) }); }
+  detailsWorkload(cluster: string, namespace: string, kind: string, name: string, range: K8sTimeRange) { return this.get('details/workload', { cluster, namespace, kind, name, ...k8sRange(range) }); }
 
   /* ---------- charts ---------- */
-  chartCluster(cluster: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/cluster', { cluster, resolution, aggregation, ...k8sRange(range) }); }
-  chartNodes(cluster: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/nodes', { cluster, resolution, aggregation, ...k8sRange(range) }); }
-  chartNode(node: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/node', { node, resolution, aggregation, ...k8sRange(range) }); }
-  chartNamespace(cluster: string, namespace: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/namespace', { cluster, namespace, resolution, aggregation, ...k8sRange(range) }); }
-  chartWorkload(cluster: string, namespace: string, name: string, kind: string | undefined, range: string, resolution?: string, aggregation?: string) { return this.get('chart/workload', { cluster, namespace, name, kind, resolution, aggregation, ...k8sRange(range) }); }
-  chartPod(cluster: string, namespace: string, pod: string, range: string, resolution?: string, aggregation?: string) { return this.get('chart/pod', { cluster, namespace, pod, resolution, aggregation, ...k8sRange(range) }); }
+  chartCluster(cluster: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/cluster', { cluster, resolution, aggregation, ...k8sRange(range) }); }
+  chartNodes(cluster: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/nodes', { cluster, resolution, aggregation, ...k8sRange(range) }); }
+  chartNode(node: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/node', { node, resolution, aggregation, ...k8sRange(range) }); }
+  chartNamespace(cluster: string, namespace: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/namespace', { cluster, namespace, resolution, aggregation, ...k8sRange(range) }); }
+  chartWorkload(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/workload', { cluster, namespace, name, kind, resolution, aggregation, ...k8sRange(range) }); }
+  chartPod(cluster: string, namespace: string, pod: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/pod', { cluster, namespace, pod, resolution, aggregation, ...k8sRange(range) }); }
 }

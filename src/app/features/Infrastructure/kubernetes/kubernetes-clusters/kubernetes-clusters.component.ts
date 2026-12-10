@@ -1,13 +1,15 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
+import { DateService } from '../../../../services/date.service';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
 import { ExportService, ExportColumn } from '../../../../services/export.service';
 import {
   getK8sChartTickIndexes,
   K8sApiService,
+  K8sDateRange,
   K8sClusterSummary,
   K8sInventoryCluster,
   K8sWorkloadSummary,
@@ -76,6 +78,7 @@ interface TrendConfig {
 interface ConsumerRow {
   name: string;
   namespace: string;
+  type: string;
   value: string;
   pct: number;
   bar: number;
@@ -97,6 +100,17 @@ interface NamespaceRow {
   name: string;
   value: string | number;
   percent: number | null;
+}
+
+interface NamespaceRankingItem {
+  name: string;
+  value: number;
+  pct: number | null;
+}
+
+interface NamespaceRankingBlock {
+  total: number | null;
+  rows: NamespaceRankingItem[];
 }
 
 interface NamespaceMeta {
@@ -206,7 +220,7 @@ function buildTrend(cfg: TrendConfig): TrendChart {
   templateUrl: './kubernetes-clusters.component.html',
   styleUrls: ['./kubernetes-clusters.component.css']
 })
-export class KubernetesClustersComponent implements OnInit {
+export class KubernetesClustersComponent implements OnInit, OnDestroy {
   selectedCluster = '';
   clusters: string[] = [];
   private clusterStructure: Record<string, { nodeName: string; hostName: string }[]> = {};
@@ -248,6 +262,8 @@ export class KubernetesClustersComponent implements OnInit {
   workloadSummaryAvailable = false;
   nodesAvailable = false;
   eventsUnavailable = false;
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
 
   get nodeCount(): number | null {
     if (this.clusterSummaryAvailable) return this.clusterSummary.totalNodes;
@@ -299,7 +315,8 @@ export class KubernetesClustersComponent implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private exportService: ExportService,
-    private api: K8sApiService
+    private api: K8sApiService,
+    private dateService: DateService
   ) { }
 
   goToNodes(nodeName?: string): void {
@@ -313,6 +330,18 @@ export class KubernetesClustersComponent implements OnInit {
       queryParams: {
         namespace: nsName,
         name: nsName,
+        cluster: this.selectedCluster || null
+      }
+    });
+  }
+
+  goToWorkload(workload: Pick<ConsumerRow, 'name' | 'namespace' | 'type'>): void {
+    this.router.navigate(['/workload-details'], {
+      queryParams: {
+        workload: workload.name,
+        name: workload.name,
+        type: workload.type,
+        namespace: workload.namespace,
         cluster: this.selectedCluster || null
       }
     });
@@ -332,6 +361,13 @@ export class KubernetesClustersComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.selectedCluster) this.loadClusterSummary();
+    });
     this.loading = true;
     this.api.clusters().subscribe(structure => {
       this.clusterStructure = structure ?? {};
@@ -362,6 +398,10 @@ export class KubernetesClustersComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   private loadClusterSummary(): void {
     this.loading = true;
     this.loadError = '';
@@ -380,12 +420,14 @@ export class KubernetesClustersComponent implements OnInit {
     };
     this.consumers = [];
     this.podsPerNode = [];
+    this.namespaceRankings = { pods: null, memory: null, restarts: null };
+    this.namespaceRankingsAvailable = false;
     this.clusterEvents = [];
     this.workloadSummaryAvailable = false;
     this.nodesAvailable = false;
     this.eventsUnavailable = false;
     this.updateClusterCharts(null);
-    const range = 'Last 30 minutes';
+    const range = this.dateRange ?? 'Last 30 minutes';
     forkJoin({
       inventory: this.api.inventoryClusters(),
       cluster: this.api.countCluster(this.selectedCluster, range),
@@ -393,6 +435,7 @@ export class KubernetesClustersComponent implements OnInit {
       chart: this.api.chartCluster(this.selectedCluster, range),
       nodes: this.api.tableNodes(this.selectedCluster, range),
       workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
+      topNamespaces: this.api.tableTopNamespaces(this.selectedCluster, range),
       events: this.api.tableClusterEvents(this.selectedCluster, range)
     }).subscribe(data => {
       this.loading = false;
@@ -427,6 +470,8 @@ export class KubernetesClustersComponent implements OnInit {
       };
       this.updateClusterCharts(data.chart);
       this.updateConsumers(data.workloadsTable);
+      this.namespaceRankings = this.parseNamespaceRankings(data.topNamespaces);
+      this.namespaceRankingsAvailable = data.topNamespaces !== null && data.topNamespaces !== undefined;
       this.updateNodes(data.nodes);
       this.nodesAvailable = data.nodes !== null;
       this.clusterEvents = this.rowsFromResponse(data.events).map(row => this.mapEvent(row));
@@ -513,13 +558,22 @@ export class KubernetesClustersComponent implements OnInit {
           const rawValue = this.readNumber(row, fieldNames);
           if (rawValue === null) return null;
           const value = kind === 'cpu' ? rawValue / 1000 : rawValue / (1024 ** 3);
+          const requestValue = this.readNumber(row, [
+            kind === 'cpu' ? 'cpuRequestMillicores' : 'memoryRequestBytes'
+          ]);
+          const limitValue = this.readNumber(row, [
+            kind === 'cpu' ? 'cpuLimitMillicores' : 'memoryLimitBytes'
+          ]);
+          const divisor = kind === 'cpu' ? 1000 : 1024 ** 3;
+          const unit = kind === 'cpu' ? 'cores' : 'GiB';
           return {
             name: String(row.name ?? row.workloadName ?? row.workload ?? '-'),
             namespace: String(row.namespace ?? '-'),
+            type: String(row.type ?? row.kind ?? row.workloadType ?? '-'),
             value: value.toFixed(2),
             pct: total ? Math.round((rawValue / total) * 100) : 0,
-            request: '-',
-            limit: '-'
+            request: requestValue === null ? '-' : `${(requestValue / divisor).toFixed(2)} ${unit}`,
+            limit: limitValue === null ? '-' : `${(limitValue / divisor).toFixed(2)} ${unit}`
           };
         })
         .filter((row): row is Omit<ConsumerRow, 'bar'> => row !== null)
@@ -651,19 +705,52 @@ export class KubernetesClustersComponent implements OnInit {
   }
 
   /* ---------- Row 3: Top namespaces ---------- */
-  nsTabs = ['Workloads'];
+  nsTabs = ['Workloads', 'Pods', 'Memory', 'Restarts'];
   activeNsTab = 'Workloads';
+  namespaceRankings: Record<'pods' | 'memory' | 'restarts', NamespaceRankingBlock | null> = {
+    pods: null,
+    memory: null,
+    restarts: null
+  };
+  namespaceRankingsAvailable = false;
 
   get nsRows(): NamespaceRow[] {
-    const total = this.workloadSummary.totalWorkloads;
-    return this.workloadSummary.byNamespace.slice(0, 5).map(namespace => ({
-      name: namespace.name,
-      value: namespace.workloads,
-      percent: total > 0 ? Math.round((namespace.workloads / total) * 100) : null
-    }));
+    if (this.activeNsTab === 'Workloads') {
+      const total = this.workloadSummary.totalWorkloads;
+      return this.workloadSummary.byNamespace.slice(0, 5).map(namespace => ({
+        name: namespace.name,
+        value: namespace.workloads,
+        percent: total > 0 ? Math.round((namespace.workloads / total) * 100) : null
+      }));
+    }
+
+    const metric = this.activeNsTab.toLowerCase() as 'pods' | 'memory' | 'restarts';
+    const block = this.namespaceRankings[metric];
+    return block?.rows.slice(0, 5).map(row => ({
+      name: row.name,
+      value: metric === 'memory' ? this.formatMemoryGiB(row.value) : row.value,
+      percent: row.pct
+    })) ?? [];
   }
 
   get nsMeta(): NamespaceMeta {
+    if (this.activeNsTab !== 'Workloads') {
+      const metric = this.activeNsTab.toLowerCase() as 'pods' | 'memory' | 'restarts';
+      const labels = {
+        pods: { usage: 'Pods', share: 'Share of pods', total: 'Total pods in cluster', note: 'Namespace pod counts from the cluster.' },
+        memory: { usage: 'Memory (GiB)', share: 'Share of cluster memory', total: 'Total cluster memory', note: 'Memory usage by namespace, shown in GiB.' },
+        restarts: { usage: 'Restarts', share: 'Share of restarts', total: 'Total restarts in cluster', note: 'Container restarts grouped by namespace.' }
+      }[metric];
+      const total = this.namespaceRankings[metric]?.total ?? null;
+      return {
+        usageLabel: labels.usage,
+        shareLabel: labels.share,
+        totalLabel: labels.total,
+        total: total === null ? '-' : metric === 'memory' ? this.formatMemoryGiB(total) : String(total),
+        note: labels.note
+      };
+    }
+
     return {
       usageLabel: 'Workloads',
       shareLabel: 'Share of workloads',
@@ -671,6 +758,42 @@ export class KubernetesClustersComponent implements OnInit {
       total: this.workloadSummaryAvailable ? String(this.workloadSummary.totalWorkloads) : '-',
       note: 'Namespace workload counts are from the cluster workload summary.'
     };
+  }
+
+  get namespaceDataAvailable(): boolean {
+    return this.activeNsTab === 'Workloads' ? this.workloadSummaryAvailable : this.namespaceRankingsAvailable;
+  }
+
+  private parseNamespaceRankings(response: unknown): Record<'pods' | 'memory' | 'restarts', NamespaceRankingBlock | null> {
+    const payload = (response as any)?.serviceResponse ?? response;
+    return {
+      pods: this.parseNamespaceRankingBlock(payload?.pods),
+      memory: this.parseNamespaceRankingBlock(payload?.memory),
+      restarts: this.parseNamespaceRankingBlock(payload?.restarts)
+    };
+  }
+
+  private parseNamespaceRankingBlock(value: unknown): NamespaceRankingBlock | null {
+    if (typeof value !== 'object' || value === null || !Array.isArray((value as any).rows)) return null;
+    const block = value as { total?: unknown; rows: unknown[] };
+    const rows = block.rows.flatMap((entry): NamespaceRankingItem[] => {
+      if (typeof entry !== 'object' || entry === null) return [];
+      const row = entry as { name?: unknown; value?: unknown; pct?: unknown };
+      if (typeof row.value !== 'number' || !Number.isFinite(row.value)) return [];
+      return [{
+        name: String(row.name ?? '-'),
+        value: row.value,
+        pct: typeof row.pct === 'number' && Number.isFinite(row.pct) ? row.pct : null
+      }];
+    });
+    return {
+      total: typeof block.total === 'number' && Number.isFinite(block.total) ? block.total : null,
+      rows
+    };
+  }
+
+  private formatMemoryGiB(bytes: number): string {
+    return `${(bytes / (1024 ** 3)).toFixed(2)} GiB`;
   }
 
   /* ---------- Row 3: Nodes ---------- */

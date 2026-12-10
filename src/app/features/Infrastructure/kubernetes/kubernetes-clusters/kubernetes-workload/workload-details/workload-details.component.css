@@ -656,6 +656,24 @@ h1 {
     flex-wrap: wrap;
 }
 
+.resource-aggregation-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #475569;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.resource-aggregation-control select {
+    min-width: 140px;
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: #1e293b;
+}
+
 .chart-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

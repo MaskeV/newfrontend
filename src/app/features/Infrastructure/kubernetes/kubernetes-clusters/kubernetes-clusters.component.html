@@ -163,14 +163,18 @@
                   <th>Namespace</th>
                   <th>{{ consumer.unit }}</th>
                   <th>Share</th>
-                  <th>Requests</th>
-                  <th>Limits</th>
+                  <th>Requests ({{ consumer.unit }})</th>
+                  <th>Limits ({{ consumer.unit }})</th>
                 </tr>
               </thead>
               <tbody>
                 <tr *ngFor="let item of consumer.items">
-                  <td class="strong">{{ item.name }}</td>
-                  <td>{{ item.namespace }}</td>
+                  <td class="strong">
+                    <button type="button" class="link link-button" (click)="goToWorkload(item)">{{ item.name }}</button>
+                  </td>
+                  <td>
+                    <button type="button" class="link link-button" (click)="goToNamespace(item.namespace)">{{ item.namespace }}</button>
+                  </td>
                   <td>{{ item.value }}</td>
                   <td>
                     <div class="pct-cell">
@@ -208,7 +212,9 @@
             </thead>
             <tbody>
               <tr *ngFor="let row of nsRows">
-                <td class="strong link" (click)="goToNamespace(row.name)">{{ row.name }}</td>
+                <td class="strong">
+                  <button type="button" class="link link-button" (click)="goToNamespace(row.name)">{{ row.name }}</button>
+                </td>
                 <td>{{ row.value }}</td>
                 <td>
                   <div class="pct-cell">
@@ -219,11 +225,11 @@
                   </div>
                 </td>
               </tr>
-              <tr *ngIf="!workloadSummaryAvailable">
-                <td colspan="3" class="data-unavailable">Namespace workload data unavailable.</td>
+              <tr *ngIf="!namespaceDataAvailable">
+                <td colspan="3" class="data-unavailable">Namespace data unavailable.</td>
               </tr>
-              <tr *ngIf="workloadSummaryAvailable && nsRows.length === 0">
-                <td colspan="3" class="data-unavailable">No namespace workload data available.</td>
+              <tr *ngIf="namespaceDataAvailable && nsRows.length === 0">
+                <td colspan="3" class="data-unavailable">No namespace data available.</td>
               </tr>
             </tbody>
           </table>

@@ -1,13 +1,16 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
+import { DateService } from '../../../../../../services/date.service';
 import {
   dash,
   getK8sChartTickIndexes,
   K8sApiService,
   K8S_TIME_RANGES,
+  K8sDateRange,
+  K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
 import { asRecord, asRows, axisTicks, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
@@ -49,13 +52,18 @@ interface Chart {
   templateUrl: './node-details.component.html',
   styleUrls: ['./node-details.component.css']
 })
-export class NodeDetailsComponent implements OnInit {
+export class NodeDetailsComponent implements OnInit, OnDestroy {
   node = {
     name: '', status: '-', cluster: '', ip: '-', kubelet: '-', created: '-', podCount: null as number | null
   };
 
   tabs = ['Overview', 'Pods', 'Node events', 'Logs', 'YAML'];
   activeTab = 'Overview';
+  aggregation = 'none';
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private loadId = 0;
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? K8S_TIME_RANGES[1]; }
 
   icons: Record<string, string> = {
     cpu: 'M9 3v2M15 3v2M9 19v2M15 19v2M3 9h2M3 15h2M19 9h2M19 15h2M7 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM10 10h4v4h-4z',
@@ -320,7 +328,8 @@ export class NodeDetailsComponent implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private exportService: ExportService,
-    private api: K8sApiService
+    private api: K8sApiService,
+    private dateService: DateService
   ) { }
 
   @HostListener('document:click', ['$event'])
@@ -397,6 +406,13 @@ export class NodeDetailsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.node.name) this.loadNode();
+    });
     this.route.queryParamMap.subscribe(params => {
       this.node.name = params.get('name') || params.get('node') || '';
       this.node.cluster = params.get('cluster') || '';
@@ -404,16 +420,22 @@ export class NodeDetailsComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   private loadNode(): void {
-    const range = K8S_TIME_RANGES[1];
+    const requestId = ++this.loadId;
+    const range = this.requestRange;
     this.unavailableSections = [];
     forkJoin({
       details: this.api.detailsNode(this.node.name, range),
-      chart: this.api.chartNode(this.node.name, range),
+      chart: this.api.chartNode(this.node.name, range, undefined, this.aggregation),
       pods: this.api.tablePods(this.node.name, range),
       conditions: this.api.tableNodeConditions(this.node.name, range),
       events: this.api.tableNodeEvents(this.node.name, range)
     }).subscribe(data => {
+      if (requestId !== this.loadId) return;
       if (!data.details) this.unavailableSections.push('Node summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
       if (!data.pods) this.unavailableSections.push('Pods');
@@ -456,6 +478,10 @@ export class NodeDetailsComponent implements OnInit {
       this.charts = this.buildCharts(data.chart);
       this.donuts = this.buildDonuts(cpu, memory, filesystem);
     });
+  }
+
+  onAggregationChange(): void {
+    if (this.node.name) this.loadNode();
   }
 
   private format(value: unknown, suffix = ''): string {

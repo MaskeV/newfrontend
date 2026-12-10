@@ -185,6 +185,15 @@ button, input, select, textarea {
   color: var(--text-secondary);
 }
 
+.th-alert-summary {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
 .btn-primary {
   display: flex;
   align-items: center;

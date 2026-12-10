@@ -110,7 +110,17 @@
                 <h2>Resource analysis</h2>
                 <p class="muted">CPU and memory usage for all pods of this workload.</p>
             </div>
-            <div class="head-controls"><span class="muted">Values shown as a percentage of workload requests.</span></div>
+            <div class="head-controls">
+                <span class="muted">Values shown as a percentage of workload requests.</span>
+                <label class="resource-aggregation-control">
+                    <span>Aggregation</span>
+                    <select aria-label="Aggregation" [(ngModel)]="aggregation" (ngModelChange)="onAggregationChange()">
+                        <option value="none">No aggregation</option>
+                        <option value="avg">Average</option>
+                        <option value="max">Maximum</option>
+                    </select>
+                </label>
+            </div>
         </div>
 
         <div class="chart-grid">

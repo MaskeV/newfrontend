@@ -641,6 +641,22 @@ button, input, select, textarea {
     font-size: 11.5px;
 }
 
+.ra-view {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #43536c;
+    font-size: 12px;
+}
+
+.ra-view select {
+    border: 1px solid #d5deeb;
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: #fff;
+    color: #16233b;
+}
+
 .ra-ctrl {
     display: flex;
     align-items: center;

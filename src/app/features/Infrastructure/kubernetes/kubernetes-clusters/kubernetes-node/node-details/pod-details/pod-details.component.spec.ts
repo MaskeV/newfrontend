@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { of } from 'rxjs';
+import { DateService } from '../../../../../../../services/date.service';
 import { K8sApiService } from '../../../../../../../services/k8s-api.service';
 import { CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, readSeries, toMillicores } from '../../../../../../../services/k8s-data.util';
 import { PodDetailsComponent } from './pod-details.component';
@@ -55,6 +56,7 @@ describe('PodDetailsComponent', () => {
           }
         },
         { provide: Router, useValue: { navigate: jest.fn() } },
+        { provide: DateService, useValue: { date$: of({ startdateTime: '202612101030', enddateTime: '202612101100' }) } },
         { provide: K8sApiService, useValue: api }
       ]
     })
@@ -74,13 +76,15 @@ describe('PodDetailsComponent', () => {
       'prod-cluster',
       'payments',
       'payments-api-123',
-      'Last 30 minutes'
+      { st: '202612101030', et: '202612101100' }
     );
     expect(api.chartPod).toHaveBeenCalledWith(
       'prod-cluster',
       'payments',
       'payments-api-123',
-      'Last 30 minutes'
+      { st: '202612101030', et: '202612101100' },
+      undefined,
+      'none'
     );
     expect(component.containers).toHaveLength(1);
     expect(component.volumeMounts).toHaveLength(1);
@@ -92,6 +96,20 @@ describe('PodDetailsComponent', () => {
     expect(component.networkOutgoing).toEqual([]);
     expect(component.xLabels).not.toContain('Invalid Date');
     expect(() => fixture.detectChanges()).not.toThrow();
+  });
+
+  it('reloads resource charts using the selected aggregation', () => {
+    component.aggregation = 'avg';
+    component.onAggregationChange();
+
+    expect(api.chartPod).toHaveBeenLastCalledWith(
+      'prod-cluster',
+      'payments',
+      'payments-api-123',
+      { st: '202612101030', et: '202612101100' },
+      undefined,
+      'avg'
+    );
   });
 
   it('uses the pod chart percentage basis and the backend breakdown fields', () => {

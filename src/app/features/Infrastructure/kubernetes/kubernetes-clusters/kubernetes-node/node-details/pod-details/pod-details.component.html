@@ -163,7 +163,14 @@
                     <h2>Resource analysis</h2>
                     <p class="section-subtitle">Pod resource usage over time, shown as a percentage of the selected request or limit when available.</p>
                 </div>
-                
+                <label class="resource-aggregation-control">
+                    <span>Aggregation</span>
+                    <select aria-label="Aggregation" [(ngModel)]="aggregation" (ngModelChange)="onAggregationChange()">
+                        <option value="none">No aggregation</option>
+                        <option value="avg">Average</option>
+                        <option value="max">Maximum</option>
+                    </select>
+                </label>
             </div>
 
             <div class="charts-row">

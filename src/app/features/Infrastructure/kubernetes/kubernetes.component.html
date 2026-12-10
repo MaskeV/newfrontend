@@ -18,8 +18,6 @@
         <p class="subtitle">Manage and monitor your Kubernetes clusters</p>
       </div>
     </div>
-
-
   </div>
 
 
@@ -156,6 +154,10 @@
             </th>
             <th class="th-alerts" (click)="toggleSort('alertsCount')">
               <span>ALERTS</span>
+              <span class="th-alert-summary"
+                [attr.aria-label]="'Critical: ' + criticalAlerts + ', warnings: ' + warningAlerts + ', normal: ' + normalAlerts">
+                {{ criticalAlerts }}C/{{ warningAlerts }}W/{{ normalAlerts }}N
+              </span>
               <span class="th-arrow" [class.active]="sortColumn === 'alertsCount'">↑</span>
             </th>
             <th class="th-pressure">
@@ -305,11 +307,14 @@
             <!-- Alerts -->
             <td class="td-alerts">
               <div class="alerts-cell">
-                <span class="alert-badge"
-                  [ngClass]="(c.alertsCount ?? 0) >= 2 ? 'badge-red' : (c.alertsCount === 1 ? 'badge-amber' : 'badge-gray')">
-                  {{ c.alertsCount ?? '-' }}
-                </span>
-                <span class="alert-detail-text">{{ c.alertsDetail }}</span>
+                <span class="alert-detail-text" *ngIf="c.alertsCount === 0; else alertCountDetails">0C/0W/0N</span>
+                <ng-template #alertCountDetails>
+                  <span class="alert-badge"
+                    [ngClass]="(c.alertsCount ?? 0) >= 2 ? 'badge-red' : (c.alertsCount === 1 ? 'badge-amber' : 'badge-gray')">
+                    {{ c.alertsCount ?? '-' }}
+                  </span>
+                  <span class="alert-detail-text">{{ c.alertsDetail }}</span>
+                </ng-template>
               </div>
             </td>
 

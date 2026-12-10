@@ -1,10 +1,12 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
+import { DateService } from '../../../../../services/date.service';
+import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sTimeRange, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
+import { Subscription } from 'rxjs';
 
 
 type WorkloadType = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'CronJob' | 'ReplicaSet';
@@ -66,12 +68,15 @@ interface Workload {
   templateUrl: './kubernetes-workload.component.html',
   styleUrls: ['./kubernetes-workload.component.css']
 })
-export class KubernetesWorkloadComponent implements OnInit {
+export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   // ---- Header ----
   clusters: string[] = [];
   selectedCluster = '';
   timeRange = 'Last 30 minutes';
   readonly timeRanges = K8S_TIME_RANGES;
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   loading = false;
   loadError = false;
   searchTerm = '';
@@ -132,9 +137,22 @@ export class KubernetesWorkloadComponent implements OnInit {
 
   exportMenuOpen = false;
 
-  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private exportService: ExportService,
+    private api: K8sApiService,
+    private dateService: DateService
+  ) { }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.selectedCluster) this.load();
+    });
     this.api.clusters().subscribe(res => {
       this.clusters = Object.keys(res ?? {});
       this.route.queryParams.subscribe(params => {
@@ -144,6 +162,10 @@ export class KubernetesWorkloadComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
   load(): void {
     if (!this.selectedCluster) return;
@@ -151,7 +173,7 @@ export class KubernetesWorkloadComponent implements OnInit {
     this.loadError = false;
     this.summary = null;
 
-    this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
+    this.api.countWorkloads(this.selectedCluster, this.requestRange).subscribe(c => {
       if (!c) { this.loadError = true; return; }
       this.summary = c;
       const total = num(c.totalWorkloads);
@@ -181,7 +203,7 @@ export class KubernetesWorkloadComponent implements OnInit {
         .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
     });
 
-    this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
+    this.api.tableWorkloads(this.selectedCluster, this.requestRange).subscribe(rows => {
       this.loading = false;
       if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
       this.workloads = rows.map(r => ({

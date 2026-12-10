@@ -1,13 +1,17 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
+import { DateService } from '../../../../../../../services/date.service';
 import {
   dash,
   getK8sChartTickIndexes,
   K8S_TIME_RANGES,
-  K8sApiService
+  K8sApiService,
+  K8sDateRange,
+  K8sTimeRange,
+  parseK8sTimeBucket
 } from '../../../../../../../services/k8s-api.service';
 import {
   asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, MEM_ABSOLUTE_NAMES,
@@ -67,15 +71,32 @@ interface DonutSegment {
   templateUrl: './pod-details.component.html',
   styleUrls: ['./pod-details.component.css']
 })
-export class PodDetailsComponent implements OnInit {
+export class PodDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs = ['Kubernetes', '', 'Namespaces', '', 'Pods'];
   podName = '';
   cluster = '';
+  aggregation = 'none';
   unavailableSections: string[] = [];
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private loadId = 0;
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? K8S_TIME_RANGES[1]; }
 
-  constructor(private route: ActivatedRoute, private router: Router, private api: K8sApiService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private api: K8sApiService,
+    private dateService: DateService
+  ) { }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.podName && this.podMeta.namespace && this.cluster) this.loadPod();
+    });
     this.route.queryParamMap.subscribe(params => {
       const name = params.get('name') || params.get('pod');
       this.podName = name || '';
@@ -86,17 +107,23 @@ export class PodDetailsComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   private loadPod(): void {
-    const range = K8S_TIME_RANGES[1];
+    const requestId = ++this.loadId;
+    const range = this.requestRange;
     this.unavailableSections = [];
     forkJoin({
       details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName, range),
-      chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName, range),
+      chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName, range, undefined, this.aggregation),
       containers: this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName, range),
       volumes: this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName, range),
       events: this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, range),
       logs: this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, range)
     }).subscribe(data => {
+      if (requestId !== this.loadId) return;
       if (!data.details) this.unavailableSections.push('Pod summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
       if (!data.containers) this.unavailableSections.push('Containers');
@@ -141,7 +168,10 @@ export class PodDetailsComponent implements OnInit {
         total: dash(details.containers?.total),
         status: dash(details.status)
       };
-      this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: range };
+      const restartWindow = typeof range === 'string'
+        ? range
+        : `${parseK8sTimeBucket(range.st)?.toLocaleString() ?? range.st} to ${parseK8sTimeBucket(range.et)?.toLocaleString() ?? range.et}`;
+      this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: restartWindow };
       const containerRows = asRows(data.containers);
       const sumOf = (key: string) => {
         const values = containerRows.map(row => numberOf(row[key])).filter((v): v is number => v !== null);
@@ -328,6 +358,10 @@ export class PodDetailsComponent implements OnInit {
       this.processes = [];
       this.logContainer = dash(this.containers[0]?.name);
     });
+  }
+
+  onAggregationChange(): void {
+    if (this.podName && this.podMeta.namespace && this.cluster) this.loadPod();
   }
 
   /** What usage is compared against: the request, else the limit. */

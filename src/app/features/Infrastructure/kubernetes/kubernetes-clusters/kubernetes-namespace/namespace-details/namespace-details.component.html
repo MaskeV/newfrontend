@@ -163,16 +163,6 @@
                     <span class="meta-label">Age:</span>
                     <b class="meta-val">{{ ns.age }}</b>
                 </span>
-                <span class="sep"></span>
-                <span class="meta-item labels-item">
-                    <span class="meta-label">Labels:</span>
-                    <div class="label-chips" *ngIf="labelList.length > 0">
-                        <span class="k8s-chip" *ngFor="let l of labelList">
-                            <span class="chip-k">{{ l.key }}</span><span class="chip-eq" *ngIf="l.val">=</span><span class="chip-v" *ngIf="l.val">{{ l.val }}</span>
-                        </span>
-                    </div>
-                    <b class="meta-val" *ngIf="labelList.length === 0">-</b>
-                </span>
             </div>
         </div>
     </section>
@@ -204,8 +194,16 @@
         <div class="ra-head">
             <div>
                 <h2>Resource analysis</h2>
-                <p>Namespace resource usage over the last 30 minutes.</p>
+                <p>Namespace resource usage over the selected time range.</p>
             </div>
+            <label class="ra-view">
+                <span>View as</span>
+                <select aria-label="Resource usage view" [(ngModel)]="resourceView" (ngModelChange)="onResourceViewChange()">
+                    <option value="request">% of request</option>
+                    <option value="limit">% of limit</option>
+                    <option value="absolute">Absolute usage</option>
+                </select>
+            </label>
         </div>
 
         <div class="row3">

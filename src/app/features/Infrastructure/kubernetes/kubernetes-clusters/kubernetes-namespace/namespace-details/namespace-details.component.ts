@@ -1,10 +1,11 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
-import { forkJoin } from 'rxjs';
-import { getK8sChartTickIndexes, K8sApiService } from '../../../../../../services/k8s-api.service';
+import { forkJoin, Subscription } from 'rxjs';
+import { DateService } from '../../../../../../services/date.service';
+import { getK8sChartTickIndexes, K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../services/k8s-api.service';
 import {
   asRecord, asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
   MEM_ABSOLUTE_PATTERN, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round, textOf, TimedValue, toMbps, toMiB,
@@ -153,13 +154,16 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
   templateUrl: './namespace-details.component.html',
   styleUrls: ['./namespace-details.component.css'],
 })
-export class NamespaceDetailsComponent implements OnInit {
+export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   gridLines = [0, 33.33, 66.66, 100];
 
   crumbs = ['Kubernetes', 'aks-live', 'Namespaces'];
 
   ns = { name: '', status: '-', cluster: '', created: '-', age: '-', labels: '' };
   timeRange = 'Last 30 minutes';
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   loading = false;
   unavailableSections: string[] = [];
 
@@ -182,6 +186,8 @@ export class NamespaceDetailsComponent implements OnInit {
   memChart: LineChart = emptyChart('Memory Usage', 'memory', '#22a45d');
   podsChart: LineChart = emptyChart('Pods', 'cube', '#8b3ff0');
   netChart: LineChart = emptyChart('Network I/O', 'network', '#1e88e5');
+  resourceView: 'request' | 'limit' | 'absolute' = 'request';
+  private chartData: Rec = {};
   cpuDonut: DonutChart = emptyDonut('CPU by workload', 'cpu');
   memDonut: DonutChart = emptyDonut('Memory by workload', 'memory');
   fsDonut: DonutChart = emptyDonut('Persistent storage', 'disk');
@@ -657,7 +663,13 @@ export class NamespaceDetailsComponent implements OnInit {
 
   openExportMenu: string | null = null;
 
-  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private exportService: ExportService,
+    private api: K8sApiService,
+    private dateService: DateService
+  ) { }
 
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
@@ -779,6 +791,13 @@ export class NamespaceDetailsComponent implements OnInit {
   }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.ns.cluster && this.ns.name) this.load();
+    });
     this.route.queryParamMap.subscribe(params => {
       const status = params.get('status');
       this.ns = {
@@ -792,13 +811,17 @@ export class NamespaceDetailsComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   private loadId = 0;
 
   load(): void {
     const { cluster, name } = this.ns;
     if (!cluster || !name) return;
     const id = ++this.loadId;
-    const range = this.timeRange;
+    const range = this.requestRange;
     this.loading = true;
     this.apply({});
     forkJoin({
@@ -902,19 +925,21 @@ export class NamespaceDetailsComponent implements OnInit {
   }
 
   private buildCharts(chart: Rec): void {
+    this.chartData = chart;
     const points = asRows(chart['series']);
-    // Percent of allocatable when the API reports it, otherwise absolute usage.
-    const usage = (title: string, icon: string, color: string, line: string, label: string, pctNames: string[],
+    const usage = (title: string, icon: string, color: string, line: string, label: string, pctName: string,
       names: string[], pattern: RegExp, scale: (v: number, key: string) => number, unit: string) => {
-      let values = readSeries(points, pctNames);
-      const isPct = values.length > 0;
-      if (!isPct) values = readSeries(points, names, pattern, scale);
-      return makeChart(`${title} (${isPct ? '% of allocatable' : unit})`, icon, color, isPct ? '%' : unit,
+      const isAbsolute = this.resourceView === 'absolute';
+      const values = isAbsolute
+        ? readSeries(points, names, pattern, scale)
+        : readSeries(points, [`${pctName}_of_${this.resourceView}`]);
+      const viewLabel = isAbsolute ? unit : `% of ${this.resourceView}`;
+      return makeChart(`${title} (${viewLabel})`, icon, color, isAbsolute ? unit : '%',
         [{ name: label, color: line, area: true, points: values.map(p => ({ ...p, value: round(p.value) })) }]);
     };
-    this.cpuChart = usage('CPU Usage', 'cpu', '#1e88e5', '#38a9f0', 'CPU usage', ['cpu_pct_of_allocatable'],
+    this.cpuChart = usage('CPU Usage', 'cpu', '#1e88e5', '#38a9f0', 'CPU usage', 'cpu_pct',
       CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores');
-    this.memChart = usage('Memory Usage', 'memory', '#22a45d', '#2fc26f', 'Memory usage', ['memory_pct_of_allocatable'],
+    this.memChart = usage('Memory Usage', 'memory', '#22a45d', '#2fc26f', 'Memory usage', 'memory_pct',
       MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB');
     this.podsChart = makeChart('Pods', 'cube', '#8b3ff0', '', [
       { name: 'Desired pods', color: '#9b3cf0', points: readSeries(points, ['pods_desired', 'desired_pods']) },
@@ -924,6 +949,10 @@ export class NamespaceDetailsComponent implements OnInit {
       { name: 'Incoming', color: '#f59e0b', points: readSeries(points, ['network_rx_bytes_per_sec'], undefined, toMbps) },
       { name: 'Outgoing', color: '#2f80ed', points: readSeries(points, ['network_tx_bytes_per_sec'], undefined, toMbps) },
     ]);
+  }
+
+  onResourceViewChange(): void {
+    this.buildCharts(this.chartData);
   }
 
   private buildDonuts(workloadRows: Rec[], pvcRows: Rec[]): void {

@@ -84,6 +84,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
         this.alertingClusters = s.alertingClusters ?? 0;
         this.criticalAlerts = s.criticalAlerts ?? 0;
         this.warningAlerts = s.warningAlerts ?? 0;
+        this.normalAlerts = s.normalAlerts ?? 0;
         this.resourcePressureClusters = s.resourcePressureClusters ?? 0;
         this.cpuPressureCount = s.cpuPressureCount ?? 0;
         this.memoryPressureCount = s.memoryPressureCount ?? 0;
@@ -147,6 +148,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
   alertingClusters = 0;
   criticalAlerts = 0;
   warningAlerts = 0;
+  normalAlerts = 0;
 
   resourcePressureClusters = 0;
   cpuPressureCount = 0;

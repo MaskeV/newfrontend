@@ -1,9 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, of } from 'rxjs';
-import { getK8sChartTickIndexes, K8sApiService } from '../../../../../../../services/k8s-api.service';
+import { forkJoin, of, Subscription } from 'rxjs';
+import { DateService } from '../../../../../../../services/date.service';
+import { getK8sChartTickIndexes, K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../../services/k8s-api.service';
 import {
   asRecord, asRows, axisTicks, formatClock, formatDateTime, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round,
   textOf, TimedValue, toMbps,
@@ -110,10 +111,13 @@ function buildChart(title: string, tint: string, unit: string, emptyText: string
   templateUrl: './service-details.component.html',
   styleUrls: ['./service-details.component.css']
 })
-export class ServiceDetailsComponent implements OnInit {
+export class ServiceDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = [];
   cluster = '';
   timeRange = 'Last 30 minutes';
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   loading = false;
   unavailableSections: string[] = [];
 
@@ -138,12 +142,29 @@ export class ServiceDetailsComponent implements OnInit {
   logs: { timestamp: string; message: string }[] = [];
   logsRequested = false;
   logsLoading = false;
+  logsError = false;
+  logsItemsPerPage = 10;
+  logsPage = 1;
 
   private loadId = 0;
 
-  constructor(private route: ActivatedRoute, private router: Router, private api: K8sApiService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private api: K8sApiService,
+    private dateService: DateService
+  ) { }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.cluster && this.namespace && this.serviceName) {
+        this.load();
+      }
+    });
     this.route.queryParamMap.subscribe(params => {
       this.serviceName = params.get('service') || params.get('name') || '';
       this.namespace = params.get('namespace') || '';
@@ -153,22 +174,30 @@ export class ServiceDetailsComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   load(): void {
     const id = ++this.loadId;
     this.logs = [];
     this.logsRequested = this.logsLoading = false;
+    this.logsError = false;
+    this.logsPage = 1;
     this.apply({}, []);
     this.unavailableSections = [];
     if (!this.cluster || !this.namespace || !this.serviceName) {
       this.unavailableSections = ['service (cluster, namespace and service name are required)'];
       return;
     }
-    const { cluster, namespace, serviceName, timeRange } = this;
+    const { cluster, namespace, serviceName } = this;
+    const range = this.requestRange;
     this.loading = true;
+    this.runLogQuery();
     forkJoin({
-      details: this.api.tableServiceDetails(cluster, namespace, serviceName, timeRange),
-      services: this.api.tableServices(cluster, namespace, timeRange),
-      events: this.api.tableServiceEvents(cluster, namespace, serviceName, timeRange),
+      details: this.api.tableServiceDetails(cluster, namespace, serviceName, range),
+      services: this.api.tableServices(cluster, namespace, range),
+      events: this.api.tableServiceEvents(cluster, namespace, serviceName, range),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
@@ -176,7 +205,7 @@ export class ServiceDetailsComponent implements OnInit {
       this.unavailableSections = Object.entries(data).filter(([, v]) => v === null).map(([k]) => k);
 
       const pods = this.servedPods.map(p => p.name).filter(n => n !== '-').slice(0, MAX_TRAFFIC_PODS);
-      (pods.length ? forkJoin(pods.map(pod => this.api.chartPod(cluster, namespace, pod, timeRange))) : of([]))
+      (pods.length ? forkJoin(pods.map(pod => this.api.chartPod(cluster, namespace, pod, range))) : of([]))
         .subscribe(podCharts => {
           if (id === this.loadId) this.buildCharts(asRecord(data.details), podCharts);
         });
@@ -306,12 +335,70 @@ export class ServiceDetailsComponent implements OnInit {
   runLogQuery(): void {
     const id = this.loadId;
     this.logsLoading = true;
-    this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, this.timeRange, 100).subscribe(rows => {
+    this.logsError = false;
+    this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, this.requestRange, 100).subscribe(rows => {
       if (id !== this.loadId) return;
       this.logsLoading = false;
       this.logsRequested = true;
       this.logs = asRows(rows).map(r => ({ timestamp: formatDateTime(r['timestamp']), message: textOf(r['message']) }));
+      this.logsPage = 1;
+    }, () => {
+      if (id !== this.loadId) return;
+      this.logsLoading = false;
+      this.logsRequested = true;
+      this.logsError = true;
+      this.logs = [];
     });
+  }
+
+  get logsTotalPages(): number {
+    return Math.max(1, Math.ceil(this.logs.length / (this.logsItemsPerPage || 10)));
+  }
+
+  get pagedLogs(): { timestamp: string; message: string }[] {
+    const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
+    return this.logs.slice((this.logsPage - 1) * pageSize, this.logsPage * pageSize);
+  }
+
+  get logsStartIndex(): number {
+    const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
+    return this.logs.length === 0 ? 0 : (this.logsPage - 1) * pageSize + 1;
+  }
+
+  get logsEndIndex(): number {
+    const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
+    return Math.min(this.logsPage * pageSize, this.logs.length);
+  }
+
+  onLogsItemsPerPageChange(): void {
+    if (!this.logsItemsPerPage || this.logsItemsPerPage < 1) this.logsItemsPerPage = 10;
+    this.logsPage = 1;
+  }
+
+  previousLogsPage(): void {
+    if (this.logsPage > 1) this.logsPage--;
+  }
+
+  nextLogsPage(): void {
+    if (this.logsPage < this.logsTotalPages) this.logsPage++;
+  }
+
+  goToLogsPage(page: number | string): void {
+    if (page !== '...') this.logsPage = Number(page);
+  }
+
+  get logsTotalPagesArray(): (number | string)[] {
+    const visiblePages = 3;
+    if (this.logsTotalPages <= visiblePages + 2) {
+      return Array.from({ length: this.logsTotalPages }, (_, index) => index + 1);
+    }
+    if (this.logsPage <= visiblePages) {
+      return [...Array.from({ length: visiblePages }, (_, index) => index + 1), '...', this.logsTotalPages];
+    }
+    if (this.logsPage >= this.logsTotalPages - visiblePages + 1) {
+      return [1, '...', ...Array.from({ length: visiblePages }, (_, index) => this.logsTotalPages - visiblePages + index + 1)];
+    }
+    return [1, '...', this.logsPage - 1, this.logsPage, this.logsPage + 1, '...', this.logsTotalPages];
   }
 
   onChartMouseMove(event: MouseEvent, chart: ServiceChart): void {

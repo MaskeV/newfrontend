@@ -1,10 +1,11 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
-import { forkJoin } from 'rxjs';
-import { K8sApiService, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
+import { forkJoin, Subscription } from 'rxjs';
+import { DateService } from '../../../../../../services/date.service';
+import { K8sApiService, K8sDateRange, K8sTimeRange, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
 
 interface ResourceMetric {
   title: string;
@@ -84,12 +85,16 @@ interface WorkloadLogRow {
   templateUrl: './workload-details.component.html',
   styleUrls: ['./workload-details.component.css'],
 })
-export class WorkloadDetailsComponent implements OnInit {
+export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = ['Kubernetes', 'Cluster', 'Namespaces', 'Namespace', 'Workloads', 'Workload'];
   cluster = '';
+  aggregation = 'none';
   loading = true;
   loadError = '';
   timeRange = 'Last 30 minutes';
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   podsUnavailable = false;
   servicesUnavailable = false;
   eventsUnavailable = false;
@@ -161,10 +166,18 @@ export class WorkloadDetailsComponent implements OnInit {
     private route: ActivatedRoute,
     private router: Router,
     private exportService: ExportService,
-    private k8sApi: K8sApiService
+    private k8sApi: K8sApiService,
+    private dateService: DateService
   ) {}
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.cluster && this.workload.name !== 'Workload') this.loadWorkload();
+    });
     this.route.queryParamMap.subscribe(params => {
       this.workload.name = params.get('name') || params.get('workload') || '-';
       this.workload.namespace = params.get('namespace') || '-';
@@ -180,6 +193,10 @@ export class WorkloadDetailsComponent implements OnInit {
       ];
       this.loadWorkload();
     });
+  }
+
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
   }
 
   private loadId = 0;
@@ -203,14 +220,15 @@ export class WorkloadDetailsComponent implements OnInit {
       return;
     }
 
+    const range = this.requestRange;
     forkJoin({
-      detail: this.k8sApi.detailsWorkload(this.cluster, namespace, kind, name, this.timeRange),
-      count: this.k8sApi.countWorkload(this.cluster, namespace, kind, name, this.timeRange),
-      chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, this.timeRange),
-      pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind, this.timeRange),
-      services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind, this.timeRange),
-      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind, this.timeRange),
-      logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind, this.timeRange),
+      detail: this.k8sApi.detailsWorkload(this.cluster, namespace, kind, name, range),
+      count: this.k8sApi.countWorkload(this.cluster, namespace, kind, name, range),
+      chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, range, undefined, this.aggregation),
+      pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind, range),
+      services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind, range),
+      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind, range),
+      logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind, range),
     }).subscribe({
       next: response => {
         if (requestId !== this.loadId) return;
@@ -225,6 +243,10 @@ export class WorkloadDetailsComponent implements OnInit {
         this.setUnavailableState();
       },
     });
+  }
+
+  onAggregationChange(): void {
+    if (this.cluster && this.workload.name !== 'Workload') this.loadWorkload();
   }
 
   private applyWorkloadResponse(response: {

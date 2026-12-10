@@ -1,10 +1,12 @@
-import { Component, HostListener, OnInit } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, num } from '../../../../../services/k8s-api.service';
+import { DateService } from '../../../../../services/date.service';
+import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sTimeRange, num } from '../../../../../services/k8s-api.service';
+import { Subscription } from 'rxjs';
 
 type Severity = 'high' | 'med' | '';
 type AlertLevel = 'critical' | 'warning' | 'none';
@@ -40,7 +42,7 @@ interface NamespaceRow {
   templateUrl: './kubernetes-namespace.component.html',
   styleUrls: ['./kubernetes-namespace.component.css']
 })
-export class KubernetesNamespaceComponent implements OnInit {
+export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   selectedCluster = '';
   clusters: string[] = [];
   loading = false;
@@ -57,6 +59,9 @@ export class KubernetesNamespaceComponent implements OnInit {
 
   timeRanges = K8S_TIME_RANGES;
   timeRange = 'Last 30 minutes';
+  private dateRange: K8sDateRange | null = null;
+  private dateRangeSubscription = new Subscription();
+  private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
 
   columnsMenuOpen = false;
   columns = [
@@ -78,9 +83,22 @@ export class KubernetesNamespaceComponent implements OnInit {
 
   exportMenuOpen = false;
 
-  constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
+  constructor(
+    private route: ActivatedRoute,
+    private router: Router,
+    private exportService: ExportService,
+    private api: K8sApiService,
+    private dateService: DateService
+  ) { }
 
   ngOnInit(): void {
+    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+      if (!dates.startdateTime || !dates.enddateTime) return;
+      const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
+      if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
+      this.dateRange = nextRange;
+      if (this.selectedCluster) this.load();
+    });
     this.api.clusters().subscribe(res => {
       this.clusters = Object.keys(res ?? {});
       this.route.queryParams.subscribe(params => {
@@ -90,19 +108,26 @@ export class KubernetesNamespaceComponent implements OnInit {
     });
   }
 
+  ngOnDestroy(): void {
+    this.dateRangeSubscription.unsubscribe();
+  }
+
   selectCluster(cluster: string): void {
     this.selectedCluster = cluster;
     this.load();
   }
 
-  onTimeRangeChange(): void { this.load(); }
+  onTimeRangeChange(): void {
+    this.dateRange = null;
+    this.load();
+  }
 
   /** Loads the stat tiles and the namespaces table of the selected cluster. */
   load(): void {
     if (!this.selectedCluster) return;
     this.loading = true;
     this.loadError = false;
-    this.api.countNamespaces(this.selectedCluster, this.timeRange).subscribe(c => {
+    this.api.countNamespaces(this.selectedCluster, this.requestRange).subscribe(c => {
       if (!c) { this.loadError = true; return; }
       this.totalNamespaces = num(c.totalNamespaces);
       this.namespacesWithIssues = num(c.namespacesWithIssues);
@@ -120,7 +145,7 @@ export class KubernetesNamespaceComponent implements OnInit {
       this.storageUsagePercent = num(c.storageUsagePercent);
       this.storageDetail = c.storageRequestedGiB == null ? '-' : `${c.storageRequestedGiB} GiB requested`;
     });
-    this.api.tableNamespaces(this.selectedCluster, this.timeRange).subscribe(rows => {
+    this.api.tableNamespaces(this.selectedCluster, this.requestRange).subscribe(rows => {
       this.loading = false;
       if (!rows) { this.loadError = true; this.namespaces = []; return; }
       this.namespaces = rows.map(r => ({

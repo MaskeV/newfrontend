@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
 import { of, Subject } from 'rxjs';
+import { DateService } from '../../../../../../services/date.service';
 import { ExportService } from '../../../../../../services/export.service';
 import { K8sApiService } from '../../../../../../services/k8s-api.service';
 import { WorkloadDetailsComponent } from './workload-details.component';
@@ -87,6 +88,7 @@ describe('WorkloadDetailsComponent', () => {
         },
         { provide: Router, useValue: { navigate } },
         { provide: ExportService, useValue: {} },
+        { provide: DateService, useValue: { date$: of({ startdateTime: '202612101030', enddateTime: '202612101100' }) } },
         { provide: K8sApiService, useValue: k8sApi }
       ]
     })
@@ -139,7 +141,31 @@ describe('WorkloadDetailsComponent', () => {
       'payments',
       'Deployment',
       'payments-api',
-      'Last 30 minutes'
+      { st: '202612101030', et: '202612101100' }
+    );
+    expect(k8sApi.chartWorkload).toHaveBeenLastCalledWith(
+      'prod-cluster',
+      'payments',
+      'payments-api',
+      'Deployment',
+      { st: '202612101030', et: '202612101100' },
+      undefined,
+      'none'
+    );
+  });
+
+  it('reloads workload charts using the selected aggregation', () => {
+    component.aggregation = 'max';
+    component.onAggregationChange();
+
+    expect(k8sApi.chartWorkload).toHaveBeenLastCalledWith(
+      'prod-cluster',
+      'payments',
+      'payments-api',
+      'Deployment',
+      { st: '202612101030', et: '202612101100' },
+      undefined,
+      'max'
     );
   });
 

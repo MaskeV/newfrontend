@@ -96,7 +96,6 @@
                 <h2>Resource analysis</h2>
                 <div class="section-subtitle">Service traffic and connection metrics over time.</div>
             </div>
-
         </div>
 
         <div class="charts-row">
@@ -476,14 +475,16 @@
 
         <div class="section-card">
             <div class="section-header simple">
-                <h2>Logs</h2>
-                <button class="run-query-btn" (click)="runLogQuery()" [disabled]="logsLoading">&#9654; Run query</button>
+                <div>
+                    <h2>Logs</h2>
+                    <div class="section-subtitle">Logs for the selected time range.</div>
+                </div>
             </div>
             <div class="logs-empty" *ngIf="!logs.length">
                 <div class="logs-empty-text">
                     <ng-container *ngIf="logsLoading">Loading logs…</ng-container>
-                    <ng-container *ngIf="!logsLoading && !logsRequested">Select <b>Run query</b> to display the logs.</ng-container>
-                    <ng-container *ngIf="!logsLoading && logsRequested">No logs found for this time range.</ng-container>
+                    <ng-container *ngIf="!logsLoading && logsError">Could not load logs for this time range.</ng-container>
+                    <ng-container *ngIf="!logsLoading && logsRequested && !logsError">No logs found for this time range.</ng-container>
                 </div>
             </div>
             <div style="max-height: 320px; overflow: auto;" *ngIf="logs.length">
@@ -492,12 +493,38 @@
                         <tr><th>Timestamp</th><th>Log message</th></tr>
                     </thead>
                     <tbody>
-                        <tr *ngFor="let l of logs">
+                        <tr *ngFor="let l of pagedLogs">
                             <td>{{ l.timestamp }}</td>
                             <td>{{ l.message }}</td>
                         </tr>
                     </tbody>
                 </table>
+            </div>
+            <div class="mrum-pagination-container" *ngIf="logs.length">
+                <div class="mrum-showing-text">
+                    Showing {{ logsStartIndex }} to {{ logsEndIndex }} of {{ logs.length }} logs
+                </div>
+                <div class="mrum-pagination-controls">
+                    <div class="mrum-per-page">
+                        <input type="number" min="1" [(ngModel)]="logsItemsPerPage"
+                            (ngModelChange)="onLogsItemsPerPageChange()" />
+                        <span>per page</span>
+                    </div>
+                    <div class="mrum-pager">
+                        <button type="button" class="mrum-pager-btn" (click)="previousLogsPage()"
+                            [disabled]="logsPage === 1" aria-label="Previous logs page">
+                            <i class="bi bi-chevron-left"></i>
+                        </button>
+                        <button type="button" class="mrum-pager-btn" *ngFor="let page of logsTotalPagesArray"
+                            [class.active]="logsPage === page" (click)="goToLogsPage(page)" [disabled]="page === '...'">
+                            {{ page }}
+                        </button>
+                        <button type="button" class="mrum-pager-btn" (click)="nextLogsPage()"
+                            [disabled]="logsPage === logsTotalPages" aria-label="Next logs page">
+                            <i class="bi bi-chevron-right"></i>
+                        </button>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
