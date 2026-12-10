@@ -1,9 +1,10 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import { getK8sChartTickIndexes, K8sApiService } from '../../../../../../services/k8s-api.service';
 import {
   asRecord, asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
@@ -153,13 +154,12 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
   templateUrl: './namespace-details.component.html',
   styleUrls: ['./namespace-details.component.css'],
 })
-export class NamespaceDetailsComponent implements OnInit {
+export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   gridLines = [0, 33.33, 66.66, 100];
 
   crumbs = ['Kubernetes', 'aks-live', 'Namespaces'];
 
   ns = { name: '', status: '-', cluster: '', created: '-', age: '-', labels: '' };
-  timeRange = 'Last 30 minutes';
   loading = false;
   unavailableSections: string[] = [];
 
@@ -778,7 +778,17 @@ export class NamespaceDetailsComponent implements OnInit {
     }
   }
 
+  private destroy$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { this.load(); });
     this.route.queryParamMap.subscribe(params => {
       const status = params.get('status');
       this.ns = {
@@ -798,19 +808,18 @@ export class NamespaceDetailsComponent implements OnInit {
     const { cluster, name } = this.ns;
     if (!cluster || !name) return;
     const id = ++this.loadId;
-    const range = this.timeRange;
     this.loading = true;
     this.apply({});
     forkJoin({
-      details: this.api.detailsNamespace(cluster, name, range),
-      counts: this.api.countNamespace(cluster, name, range),
-      chart: this.api.chartNamespace(cluster, name, range),
-      workloads: this.api.tableWorkloads(cluster, range, name),
-      services: this.api.tableServices(cluster, name, range),
-      pvcs: this.api.tablePvcs(cluster, name, range),
-      quotas: this.api.tableQuotas(cluster, name, range),
-      events: this.api.tableNamespaceEvents(cluster, name, range),
-      logs: this.api.tableLogs(cluster, name, undefined, range),
+      details: this.api.detailsNamespace(cluster, name),
+      counts: this.api.countNamespace(cluster, name),
+      chart: this.api.chartNamespace(cluster, name),
+      workloads: this.api.tableWorkloads(cluster, name),
+      services: this.api.tableServices(cluster, name),
+      pvcs: this.api.tablePvcs(cluster, name),
+      quotas: this.api.tableQuotas(cluster, name),
+      events: this.api.tableNamespaceEvents(cluster, name),
+      logs: this.api.tableLogs(cluster, name, undefined),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;

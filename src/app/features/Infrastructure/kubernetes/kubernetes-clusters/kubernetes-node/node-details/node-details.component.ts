@@ -1,13 +1,13 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import {
   dash,
   getK8sChartTickIndexes,
   K8sApiService,
-  K8S_TIME_RANGES,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
 import { asRecord, asRows, axisTicks, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
@@ -49,7 +49,7 @@ interface Chart {
   templateUrl: './node-details.component.html',
   styleUrls: ['./node-details.component.css']
 })
-export class NodeDetailsComponent implements OnInit {
+export class NodeDetailsComponent implements OnInit, OnDestroy {
   node = {
     name: '', status: '-', cluster: '', ip: '-', kubelet: '-', created: '-', podCount: null as number | null
   };
@@ -396,7 +396,20 @@ export class NodeDetailsComponent implements OnInit {
     this.podPage = 1;
   }
 
+  private destroy$ = new Subject<void>();
+  /** Fires when a new load starts, so a slower response of the previous time window cannot overwrite newer data. */
+  private reload$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.reload$.next();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { if (this.node.name) this.loadNode(); });
     this.route.queryParamMap.subscribe(params => {
       this.node.name = params.get('name') || params.get('node') || '';
       this.node.cluster = params.get('cluster') || '';
@@ -405,15 +418,15 @@ export class NodeDetailsComponent implements OnInit {
   }
 
   private loadNode(): void {
-    const range = K8S_TIME_RANGES[1];
+    this.reload$.next();
     this.unavailableSections = [];
     forkJoin({
-      details: this.api.detailsNode(this.node.name, range),
-      chart: this.api.chartNode(this.node.name, range),
-      pods: this.api.tablePods(this.node.name, range),
-      conditions: this.api.tableNodeConditions(this.node.name, range),
-      events: this.api.tableNodeEvents(this.node.name, range)
-    }).subscribe(data => {
+      details: this.api.detailsNode(this.node.name),
+      chart: this.api.chartNode(this.node.name),
+      pods: this.api.tablePods(this.node.name),
+      conditions: this.api.tableNodeConditions(this.node.name),
+      events: this.api.tableNodeEvents(this.node.name)
+    }).pipe(takeUntil(this.reload$)).subscribe(data => {
       if (!data.details) this.unavailableSections.push('Node summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
       if (!data.pods) this.unavailableSections.push('Pods');

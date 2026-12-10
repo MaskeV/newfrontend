@@ -1,10 +1,11 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component"
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, num, getK8sChartTickIndexes } from '../../../../../services/k8s-api.service';
+import { K8sApiService, num, getK8sChartTickIndexes } from '../../../../../services/k8s-api.service';
 import { asRecord, asRows, axisTicks, niceMax, numberOf, pickNumber, readSeries, round, TimedValue } from '../../../../../services/k8s-data.util';
 
 interface NodeCondition {
@@ -27,7 +28,7 @@ interface KubernetesNode {
   condition: string;
 }
 
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import { percentOf, podCounts } from '../../../../../services/k8s-counts.util';
 
 @Component({
@@ -37,7 +38,7 @@ import { percentOf, podCounts } from '../../../../../services/k8s-counts.util';
   templateUrl: './kubernetes-node.component.html',
   styleUrls: ['./kubernetes-node.component.css']
 })
-export class KubernetesNodeComponent implements OnInit {
+export class KubernetesNodeComponent implements OnInit, OnDestroy {
   totalNodes = 0;
   healthyNodes = 0;
   healthyNodesPct = 0;
@@ -86,8 +87,6 @@ export class KubernetesNodeComponent implements OnInit {
 
   selectedCluster = '';
   clusters: string[] = [];
-  timeRanges = K8S_TIME_RANGES;
-  timeRange = 'Last 30 minutes';
   clusterDropdownOpen = false;
   searchTerm = '';
 
@@ -384,7 +383,20 @@ export class KubernetesNodeComponent implements OnInit {
 
   constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
 
+  private destroy$ = new Subject<void>();
+  /** Fires when a new load starts, so a slower response of the previous time window cannot overwrite newer data. */
+  private reload$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.reload$.next();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { this.load(); });
     this.api.clusters().subscribe(res => {
       this.clusters = Object.keys(res ?? {});
       this.route.queryParamMap.subscribe(params => {
@@ -397,16 +409,17 @@ export class KubernetesNodeComponent implements OnInit {
   /** Loads the summary cards and the nodes table of the selected cluster. */
   load(): void {
     if (!this.selectedCluster) return;
+    this.reload$.next();
     this.loading = true;
     this.loadError = false;
     this.cpuRequestsCount = this.memRequestsCount = null;
     this.chartLoaded = false;
-    this.api.chartNodes(this.selectedCluster, this.timeRange).subscribe(chart => this.applyResourceChart(chart));
+    this.api.chartNodes(this.selectedCluster).pipe(takeUntil(this.reload$)).subscribe(chart => this.applyResourceChart(chart));
     forkJoin({
-      c: this.api.countNodes(this.selectedCluster, this.timeRange),
-      workloads: this.api.countWorkloads(this.selectedCluster, this.timeRange),
-      rows: this.api.tableNodes(this.selectedCluster, this.timeRange)
-    }).subscribe(({ c, workloads, rows }) => {
+      c: this.api.countNodes(this.selectedCluster),
+      workloads: this.api.countWorkloads(this.selectedCluster),
+      rows: this.api.tableNodes(this.selectedCluster)
+    }).pipe(takeUntil(this.reload$)).subscribe(({ c, workloads, rows }) => {
       this.applyRows(rows);
       if (!c) { this.loadError = true; return; }
       this.totalNodes = num(c.totalNodes);
@@ -479,8 +492,6 @@ export class KubernetesNodeComponent implements OnInit {
   healthCount(label: string): number {
     return this.nodeHealth.find(h => h.label === label)?.count ?? 0;
   }
-
-  onTimeRangeChange(): void { this.load(); }
 
   toggleClusterDropdown(): void {
     this.clusterDropdownOpen = !this.clusterDropdownOpen;

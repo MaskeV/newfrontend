@@ -1,12 +1,12 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import {
   dash,
   getK8sChartTickIndexes,
-  K8S_TIME_RANGES,
   K8sApiService
 } from '../../../../../../../services/k8s-api.service';
 import {
@@ -67,7 +67,7 @@ interface DonutSegment {
   templateUrl: './pod-details.component.html',
   styleUrls: ['./pod-details.component.css']
 })
-export class PodDetailsComponent implements OnInit {
+export class PodDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs = ['Kubernetes', '', 'Namespaces', '', 'Pods'];
   podName = '';
   cluster = '';
@@ -75,7 +75,20 @@ export class PodDetailsComponent implements OnInit {
 
   constructor(private route: ActivatedRoute, private router: Router, private api: K8sApiService) { }
 
+  private destroy$ = new Subject<void>();
+  /** Fires when a new load starts, so a slower response of the previous time window cannot overwrite newer data. */
+  private reload$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.reload$.next();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { if (this.podName && this.podMeta.namespace && this.cluster) this.loadPod(); });
     this.route.queryParamMap.subscribe(params => {
       const name = params.get('name') || params.get('pod');
       this.podName = name || '';
@@ -87,16 +100,16 @@ export class PodDetailsComponent implements OnInit {
   }
 
   private loadPod(): void {
-    const range = K8S_TIME_RANGES[1];
+    this.reload$.next();
     this.unavailableSections = [];
     forkJoin({
-      details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName, range),
-      chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName, range),
-      containers: this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName, range),
-      volumes: this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName, range),
-      events: this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, range),
-      logs: this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, range)
-    }).subscribe(data => {
+      details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName),
+      chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName),
+      containers: this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName),
+      volumes: this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName),
+      events: this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName),
+      logs: this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName)
+    }).pipe(takeUntil(this.reload$)).subscribe(data => {
       if (!data.details) this.unavailableSections.push('Pod summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
       if (!data.containers) this.unavailableSections.push('Containers');
@@ -141,7 +154,7 @@ export class PodDetailsComponent implements OnInit {
         total: dash(details.containers?.total),
         status: dash(details.status)
       };
-      this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: range };
+      this.restarts = { count: dash(details.restarts?.total ?? details.restarts?.count), window: 'Selected time range' };
       const containerRows = asRows(data.containers);
       const sumOf = (key: string) => {
         const values = containerRows.map(row => numberOf(row[key])).filter((v): v is number => v !== null);

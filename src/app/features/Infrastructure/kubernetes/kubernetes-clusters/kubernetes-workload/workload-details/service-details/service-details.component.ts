@@ -1,8 +1,9 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, of } from 'rxjs';
+import { forkJoin, of, Subject } from 'rxjs';
 import { getK8sChartTickIndexes, K8sApiService } from '../../../../../../../services/k8s-api.service';
 import {
   asRecord, asRows, axisTicks, formatClock, formatDateTime, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round,
@@ -110,10 +111,9 @@ function buildChart(title: string, tint: string, unit: string, emptyText: string
   templateUrl: './service-details.component.html',
   styleUrls: ['./service-details.component.css']
 })
-export class ServiceDetailsComponent implements OnInit {
+export class ServiceDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = [];
   cluster = '';
-  timeRange = 'Last 30 minutes';
   loading = false;
   unavailableSections: string[] = [];
 
@@ -143,7 +143,17 @@ export class ServiceDetailsComponent implements OnInit {
 
   constructor(private route: ActivatedRoute, private router: Router, private api: K8sApiService) { }
 
+  private destroy$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { this.load(); });
     this.route.queryParamMap.subscribe(params => {
       this.serviceName = params.get('service') || params.get('name') || '';
       this.namespace = params.get('namespace') || '';
@@ -163,12 +173,12 @@ export class ServiceDetailsComponent implements OnInit {
       this.unavailableSections = ['service (cluster, namespace and service name are required)'];
       return;
     }
-    const { cluster, namespace, serviceName, timeRange } = this;
+    const { cluster, namespace, serviceName } = this;
     this.loading = true;
     forkJoin({
-      details: this.api.tableServiceDetails(cluster, namespace, serviceName, timeRange),
-      services: this.api.tableServices(cluster, namespace, timeRange),
-      events: this.api.tableServiceEvents(cluster, namespace, serviceName, timeRange),
+      details: this.api.tableServiceDetails(cluster, namespace, serviceName),
+      services: this.api.tableServices(cluster, namespace),
+      events: this.api.tableServiceEvents(cluster, namespace, serviceName),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
@@ -176,7 +186,7 @@ export class ServiceDetailsComponent implements OnInit {
       this.unavailableSections = Object.entries(data).filter(([, v]) => v === null).map(([k]) => k);
 
       const pods = this.servedPods.map(p => p.name).filter(n => n !== '-').slice(0, MAX_TRAFFIC_PODS);
-      (pods.length ? forkJoin(pods.map(pod => this.api.chartPod(cluster, namespace, pod, timeRange))) : of([]))
+      (pods.length ? forkJoin(pods.map(pod => this.api.chartPod(cluster, namespace, pod))) : of([]))
         .subscribe(podCharts => {
           if (id === this.loadId) this.buildCharts(asRecord(data.details), podCharts);
         });
@@ -299,14 +309,14 @@ export class ServiceDetailsComponent implements OnInit {
       card('arrow-down', 'tone-blue', 'Traffic (in)', latest(incoming, ' Mbps'), 'Latest sample'),
       card('arrow-up', 'tone-purple', 'Traffic (out)', latest(outgoing, ' Mbps'), 'Latest sample'),
       card('connections', 'tone-blue', 'Connections', latest(connections, ''), connections.length ? 'Latest sample' : 'Not reported'),
-      card('alert', errors ? 'tone-blue' : 'tone-green', 'Errors', errors === null ? '-' : String(errors), errors === null ? 'Not reported' : this.timeRange, !!errors),
+      card('alert', errors ? 'tone-blue' : 'tone-green', 'Errors', errors === null ? '-' : String(errors), errors === null ? 'Not reported' : 'Selected time range', !!errors),
     ];
   }
 
   runLogQuery(): void {
     const id = this.loadId;
     this.logsLoading = true;
-    this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, this.timeRange, 100).subscribe(rows => {
+    this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, 100).subscribe(rows => {
       if (id !== this.loadId) return;
       this.logsLoading = false;
       this.logsRequested = true;

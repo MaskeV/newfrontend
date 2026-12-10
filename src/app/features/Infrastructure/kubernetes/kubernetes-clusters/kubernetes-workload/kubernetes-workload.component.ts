@@ -1,10 +1,12 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
+import { Subject } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
-import { K8sApiService, K8S_TIME_RANGES, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
+import { K8sApiService, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
 
 
 type WorkloadType = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'CronJob' | 'ReplicaSet';
@@ -66,12 +68,10 @@ interface Workload {
   templateUrl: './kubernetes-workload.component.html',
   styleUrls: ['./kubernetes-workload.component.css']
 })
-export class KubernetesWorkloadComponent implements OnInit {
+export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   // ---- Header ----
   clusters: string[] = [];
   selectedCluster = '';
-  timeRange = 'Last 30 minutes';
-  readonly timeRanges = K8S_TIME_RANGES;
   loading = false;
   loadError = false;
   searchTerm = '';
@@ -134,7 +134,20 @@ export class KubernetesWorkloadComponent implements OnInit {
 
   constructor(private route: ActivatedRoute, private router: Router, private exportService: ExportService, private api: K8sApiService) { }
 
+  private destroy$ = new Subject<void>();
+  /** Fires when a new load starts, so a slower response of the previous time window cannot overwrite newer data. */
+  private reload$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.reload$.next();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { this.load(); });
     this.api.clusters().subscribe(res => {
       this.clusters = Object.keys(res ?? {});
       this.route.queryParams.subscribe(params => {
@@ -147,11 +160,12 @@ export class KubernetesWorkloadComponent implements OnInit {
   /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
   load(): void {
     if (!this.selectedCluster) return;
+    this.reload$.next();
     this.loading = true;
     this.loadError = false;
     this.summary = null;
 
-    this.api.countWorkloads(this.selectedCluster, this.timeRange).subscribe(c => {
+    this.api.countWorkloads(this.selectedCluster).pipe(takeUntil(this.reload$)).subscribe(c => {
       if (!c) { this.loadError = true; return; }
       this.summary = c;
       const total = num(c.totalWorkloads);
@@ -181,7 +195,7 @@ export class KubernetesWorkloadComponent implements OnInit {
         .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
     });
 
-    this.api.tableWorkloads(this.selectedCluster, this.timeRange).subscribe(rows => {
+    this.api.tableWorkloads(this.selectedCluster).pipe(takeUntil(this.reload$)).subscribe(rows => {
       this.loading = false;
       if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
       this.workloads = rows.map(r => ({

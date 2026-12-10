@@ -1,8 +1,9 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
 import { ExportService, ExportColumn } from '../../../../services/export.service';
 import {
@@ -206,7 +207,7 @@ function buildTrend(cfg: TrendConfig): TrendChart {
   templateUrl: './kubernetes-clusters.component.html',
   styleUrls: ['./kubernetes-clusters.component.css']
 })
-export class KubernetesClustersComponent implements OnInit {
+export class KubernetesClustersComponent implements OnInit, OnDestroy {
   selectedCluster = '';
   clusters: string[] = [];
   private clusterStructure: Record<string, { nodeName: string; hostName: string }[]> = {};
@@ -331,7 +332,20 @@ export class KubernetesClustersComponent implements OnInit {
     });
   }
 
+  private destroy$ = new Subject<void>();
+  /** Fires when a new load starts, so a slower response of the previous time window cannot overwrite newer data. */
+  private reload$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.reload$.next();
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.api.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { if (this.selectedCluster) this.loadClusterSummary(); });
     this.loading = true;
     this.api.clusters().subscribe(structure => {
       this.clusterStructure = structure ?? {};
@@ -363,6 +377,7 @@ export class KubernetesClustersComponent implements OnInit {
   }
 
   private loadClusterSummary(): void {
+    this.reload$.next();
     this.loading = true;
     this.loadError = '';
     this.clusterSummary = {
@@ -385,16 +400,15 @@ export class KubernetesClustersComponent implements OnInit {
     this.nodesAvailable = false;
     this.eventsUnavailable = false;
     this.updateClusterCharts(null);
-    const range = 'Last 30 minutes';
     forkJoin({
       inventory: this.api.inventoryClusters(),
-      cluster: this.api.countCluster(this.selectedCluster, range),
-      workloads: this.api.countWorkloads(this.selectedCluster, range),
-      chart: this.api.chartCluster(this.selectedCluster, range),
-      nodes: this.api.tableNodes(this.selectedCluster, range),
-      workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
-      events: this.api.tableClusterEvents(this.selectedCluster, range)
-    }).subscribe(data => {
+      cluster: this.api.countCluster(this.selectedCluster),
+      workloads: this.api.countWorkloads(this.selectedCluster),
+      chart: this.api.chartCluster(this.selectedCluster),
+      nodes: this.api.tableNodes(this.selectedCluster),
+      workloadsTable: this.api.tableWorkloads(this.selectedCluster),
+      events: this.api.tableClusterEvents(this.selectedCluster)
+    }).pipe(takeUntil(this.reload$)).subscribe(data => {
       this.loading = false;
       if (!data.cluster && !data.workloads) {
         this.loadError = `Could not load data for cluster "${this.selectedCluster}".`;

@@ -1,9 +1,10 @@
-import { Component, OnInit, HostListener } from '@angular/core';
+import { Component, OnInit, HostListener, OnDestroy } from '@angular/core';
+import { skip, takeUntil } from 'rxjs/operators';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subject } from 'rxjs';
 import { K8sApiService, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
 
 interface ResourceMetric {
@@ -84,12 +85,11 @@ interface WorkloadLogRow {
   templateUrl: './workload-details.component.html',
   styleUrls: ['./workload-details.component.css'],
 })
-export class WorkloadDetailsComponent implements OnInit {
+export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = ['Kubernetes', 'Cluster', 'Namespaces', 'Namespace', 'Workloads', 'Workload'];
   cluster = '';
   loading = true;
   loadError = '';
-  timeRange = 'Last 30 minutes';
   podsUnavailable = false;
   servicesUnavailable = false;
   eventsUnavailable = false;
@@ -164,7 +164,17 @@ export class WorkloadDetailsComponent implements OnInit {
     private k8sApi: K8sApiService
   ) {}
 
+  private destroy$ = new Subject<void>();
+
+  ngOnDestroy(): void {
+    this.destroy$.next();
+    this.destroy$.complete();
+  }
+
   ngOnInit(): void {
+    // reload when the time window in the top bar changes (the first emission is the current window,
+    // which the initial load below already uses)
+    this.k8sApi.window$.pipe(skip(1), takeUntil(this.destroy$)).subscribe(() => { this.loadWorkload(); });
     this.route.queryParamMap.subscribe(params => {
       this.workload.name = params.get('name') || params.get('workload') || '-';
       this.workload.namespace = params.get('namespace') || '-';
@@ -204,13 +214,13 @@ export class WorkloadDetailsComponent implements OnInit {
     }
 
     forkJoin({
-      detail: this.k8sApi.detailsWorkload(this.cluster, namespace, kind, name, this.timeRange),
-      count: this.k8sApi.countWorkload(this.cluster, namespace, kind, name, this.timeRange),
-      chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, this.timeRange),
-      pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind, this.timeRange),
-      services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind, this.timeRange),
-      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind, this.timeRange),
-      logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind, this.timeRange),
+      detail: this.k8sApi.detailsWorkload(this.cluster, namespace, kind, name),
+      count: this.k8sApi.countWorkload(this.cluster, namespace, kind, name),
+      chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind),
+      pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind),
+      services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind),
+      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind),
+      logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind),
     }).subscribe({
       next: response => {
         if (requestId !== this.loadId) return;
@@ -363,7 +373,7 @@ export class WorkloadDetailsComponent implements OnInit {
       },
       {
         label: 'Restarts (total)', value: restartTotal === null ? '-' : String(restartTotal),
-        icon: 'refresh', tone: 'tone-orange', sub: this.timeRange, danger: false,
+        icon: 'refresh', tone: 'tone-orange', sub: 'Selected time range', danger: false,
       },
       {
         label: 'Workload Status', value: status,
