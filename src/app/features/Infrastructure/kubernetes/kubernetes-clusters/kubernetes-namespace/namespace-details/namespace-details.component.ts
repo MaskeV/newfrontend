@@ -64,11 +64,13 @@ const SLICE_COLORS = ['#2f80ed', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#c
 const linePath = (vals: number[], max: number): string => {
   // A single sample is drawn as a flat line so it is still visible.
   const points = vals.length === 1 ? [vals[0], vals[0]] : vals;
+  // NaN = no value in that bucket: leave a gap and start a new segment after it.
   return points
     .map((v, i) => {
+      if (!Number.isFinite(v)) return '';
       const x = (i / (points.length - 1)) * 100;
       const y = 100 - Math.min(Math.max(v / max, 0), 1) * 100;
-      return `${i ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`;
+      return `${i && Number.isFinite(points[i - 1]) ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`;
     })
     .join(' ');
 };
@@ -82,8 +84,8 @@ interface ChartInput {
 }
 
 const makeChart = (title: string, icon: string, color: string, unit: string, inputs: ChartInput[], floor = 0): LineChart => {
-  const present = inputs.filter(i => i.points.length);
-  const max = niceMax(present.flatMap(i => i.points.map(p => p.value)), floor);
+  const present = inputs.filter(i => i.points.some(p => Number.isFinite(p.value)));
+  const max = niceMax(present.flatMap(i => i.points.map(p => p.value)).filter(Number.isFinite), floor);
   const longest = present.reduce<TimedValue[]>((a, i) => (i.points.length > a.length ? i.points : a), []);
   const times = longest.map(p => p.time);
   return {
@@ -187,6 +189,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   podsChart: LineChart = emptyChart('Pods', 'cube', '#8b3ff0');
   netChart: LineChart = emptyChart('Network I/O', 'network', '#1e88e5');
   resourceView: 'request' | 'limit' | 'absolute' = 'request';
+  aggregation = 'none';
   private chartData: Rec = {};
   cpuDonut: DonutChart = emptyDonut('CPU by workload', 'cpu');
   memDonut: DonutChart = emptyDonut('Memory by workload', 'memory');
@@ -827,7 +830,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     forkJoin({
       details: this.api.detailsNamespace(cluster, name, range),
       counts: this.api.countNamespace(cluster, name, range),
-      chart: this.api.chartNamespace(cluster, name, range),
+      chart: this.api.chartNamespace(cluster, name, range, undefined, this.aggregation),
       workloads: this.api.tableWorkloads(cluster, range, name),
       services: this.api.tableServices(cluster, name, range),
       pvcs: this.api.tablePvcs(cluster, name, range),
@@ -928,19 +931,38 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     this.chartData = chart;
     const points = asRows(chart['series']);
     const usage = (title: string, icon: string, color: string, line: string, label: string, pctName: string,
-      names: string[], pattern: RegExp, scale: (v: number, key: string) => number, unit: string) => {
+      names: string[], pattern: RegExp, scale: (v: number, key: string) => number, unit: string,
+      usageKey: string, request: [string, string], limit: [string, string], factor: number) => {
       const isAbsolute = this.resourceView === 'absolute';
       const values = isAbsolute
         ? readSeries(points, names, pattern, scale)
         : readSeries(points, [`${pctName}_of_${this.resourceView}`]);
       const viewLabel = isAbsolute ? unit : `% of ${this.resourceView}`;
-      return makeChart(`${title} (${viewLabel})`, icon, color, isAbsolute ? unit : '%',
-        [{ name: label, color: line, area: true, points: values.map(p => ({ ...p, value: round(p.value) })) }]);
+      // Rows behind the usage points, so all three lines share the same time positions.
+      const rows = points.filter(p => numberOf(p[isAbsolute ? usageKey : `${pctName}_of_${this.resourceView}`]) !== null);
+      // Per-bucket value; the single current value is used only if the API has no per-bucket field.
+      const amount = (row: Rec, [bucketKey, currentKey]: [string, string]) =>
+        numberOf(bucketKey in row ? row[bucketKey] : chart[currentKey]);
+      const reference = (keys: [string, string]) => values.map((point, i) => {
+        const value = amount(rows[i], keys);
+        const base = isAbsolute ? null : amount(rows[i], this.resourceView === 'request' ? request : limit);
+        const y = value === null ? NaN
+          : isAbsolute ? value * factor
+            : base ? value / base * 100 : NaN;
+        return { ...point, value: round(y) };
+      });
+      return makeChart(`${title} (${viewLabel})`, icon, color, isAbsolute ? unit : '%', [
+        { name: label, color: line, area: true, points: values.map(p => ({ ...p, value: round(p.value) })) },
+        { name: 'Request', color: '#f59e0b', dashed: true, points: reference(request) },
+        { name: 'Limit', color: '#ef4444', dashed: true, points: reference(limit) },
+      ]);
     };
     this.cpuChart = usage('CPU Usage', 'cpu', '#1e88e5', '#38a9f0', 'CPU usage', 'cpu_pct',
-      CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores');
+      CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores', 'cpu_usage_nanocores',
+      ['cpu_request_cores', 'cpuRequestCores'], ['cpu_limit_cores', 'cpuLimitCores'], 1000);
     this.memChart = usage('Memory Usage', 'memory', '#22a45d', '#2fc26f', 'Memory usage', 'memory_pct',
-      MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB');
+      MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB', 'memory_working_set_bytes',
+      ['memory_request_bytes', 'memoryRequestBytes'], ['memory_limit_bytes', 'memoryLimitBytes'], 1 / 1024 ** 2);
     this.podsChart = makeChart('Pods', 'cube', '#8b3ff0', '', [
       { name: 'Desired pods', color: '#9b3cf0', points: readSeries(points, ['pods_desired', 'desired_pods']) },
       { name: 'Running pods', color: '#1fc3e6', points: readSeries(points, ['pods_running', 'running_pods'], /^(pod_count|pods)$/i) },
@@ -949,6 +971,10 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       { name: 'Incoming', color: '#f59e0b', points: readSeries(points, ['network_rx_bytes_per_sec'], undefined, toMbps) },
       { name: 'Outgoing', color: '#2f80ed', points: readSeries(points, ['network_tx_bytes_per_sec'], undefined, toMbps) },
     ]);
+  }
+
+  onAggregationChange(): void {
+    this.load();
   }
 
   onResourceViewChange(): void {
@@ -1075,6 +1101,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
         val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
       }
       s.hoverVal = c.unit ? +(val.toFixed(1)) : (val >= 10 ? Math.round(val) : +(val.toFixed(1)));
+      if (!Number.isFinite(val)) s.hoverVal = '-';
       const max = s.max || 100;
       s.hoverY = Math.max(3, Math.min(97, +((100 - Math.min(Math.max(val / max, 0), 1) * 100).toFixed(1))));
     });

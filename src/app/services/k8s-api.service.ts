@@ -127,6 +127,7 @@ export interface K8sInventorySummary {
 
 export interface K8sClusterSummary {
   totalNodes: number;
+  notReadyNodes?: number;
   totalPods: number;
   podsRunning: number;
   podsPending: number;

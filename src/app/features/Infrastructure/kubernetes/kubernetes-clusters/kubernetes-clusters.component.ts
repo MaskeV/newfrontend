@@ -285,6 +285,25 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     return this.clusterSummaryAvailable ? this.clusterSummary.podsFailed : null;
   }
 
+  get notReadyNodeCount(): number | null {
+    return this.clusterSummaryAvailable ? this.clusterSummary.notReadyNodes ?? null : null;
+  }
+
+  get readyNodeCount(): number | null {
+    const notReady = this.notReadyNodeCount;
+    return notReady === null ? null : this.clusterSummary.totalNodes - notReady;
+  }
+
+  get nodesReadyPct(): number | null {
+    const ready = this.readyNodeCount;
+    return ready === null || !this.clusterSummary.totalNodes ? null : Math.round(ready / this.clusterSummary.totalNodes * 100);
+  }
+
+  get deploymentsHealthyPct(): number | null {
+    const { deployments, deploymentsHealthy } = this.clusterSummary;
+    return this.clusterSummaryAvailable && deployments ? Math.round(deploymentsHealthy / deployments * 100) : null;
+  }
+
   get namespaceCount(): number | null {
     return this.clusterSummaryAvailable ? this.clusterSummary.namespaces : null;
   }

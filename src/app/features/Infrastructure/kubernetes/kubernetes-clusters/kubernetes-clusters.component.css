@@ -176,6 +176,7 @@ button, input, select, textarea {
    SUMMARY TILES
    ================================================================ */
 .summary-grid {
+    flex-shrink: 0;
     display: flex;
     gap: 12px;
     margin-bottom: 12px;
@@ -1379,4 +1380,9 @@ button, input, select, textarea {
 .mrum-pager-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+}
+
+.health-pill.issues {
+    background: #fef3c7;
+    color: #d97706;
 }

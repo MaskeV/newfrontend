@@ -13,74 +13,115 @@
       </div>
       <p *ngIf="loadError" role="alert">{{ loadError }}</p>
 
-      <section class="summary-grid" aria-label="Cluster summary" *ngIf="selectedCluster">
-        <article class="summary-card">
-          <div class="tile-top">
-            <div class="tile-info">
-              <span class="tile-title">Nodes</span>
-              <span class="tile-value">{{ nodeCount ?? '-' }}</span>
-              <span class="tile-sub">Cluster capacity</span>
+      <section class="summary-grid" aria-label="Cluster summary">
+        <article class="summary-card donut-card">
+          <div class="tile-main-content">
+            <div class="tile-left">
+              <div class="tile-icon-box bg-blue">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v4H3z M3 10h18v4H3z M3 16h18v4H3z"></path></svg>
+              </div>
+              <div class="tile-info">
+                <div class="tile-title-row">
+                  <span class="tile-title">Nodes</span>
+                  <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Nodes</b><p>Nodes in the cluster and their readiness.</p></div></span>
+                </div>
+                <span class="tile-value">{{ nodeCount ?? '-' }}</span>
+                <span class="tile-sub">Total nodes</span>
+              </div>
             </div>
-            <span class="mini-pill" [class.green]="currentClusterInfo.status === 'Healthy'"
-              [class.warn]="currentClusterInfo.status === 'Issues'">{{ currentClusterInfo.status }}</span>
+            <div class="tile-dots"><span class="dot-item"><span class="dot green"></span>{{ readyNodeCount ?? '-' }} Ready</span><span class="dot-item"><span class="dot red"></span>{{ notReadyNodeCount ?? '-' }} Not Ready</span></div>
           </div>
-          <div class="tile-bottom">
-            <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ nodeCount ?? '-' }} total</span>
-            </div>
+          <div class="tile-donut-wrap">
+          <div class="tile-donut">
+            <svg viewBox="0 0 36 36">
+              <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
+              <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="(nodesReadyPct ?? 0) + ' 100'"></circle>
+            </svg>
+            <span class="donut-text">{{ nodesReadyPct === null ? '-' : nodesReadyPct + '%' }}</span>
           </div>
+          <span class="donut-sub">Ready</span>
+        </div>
         </article>
-
         <article class="summary-card">
-          <div class="tile-top">
-            <div class="tile-info">
-              <span class="tile-title">Pods</span>
-              <span class="tile-value">{{ podCount ?? '-' }}</span>
-              <span class="tile-sub">Across all namespaces</span>
+          <div class="tile-main-content">
+            <div class="tile-left">
+              <div class="tile-icon-box bg-orange">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z"></path></svg>
+              </div>
+              <div class="tile-info">
+                <div class="tile-title-row">
+                  <span class="tile-title">Namespaces</span>
+                  <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Namespaces</b><p>Logical partitions of the cluster.</p></div></span>
+                </div>
+                <span class="tile-value">{{ namespaceCount ?? '-' }}</span>
+                <span class="tile-sub">Total namespaces</span>
+              </div>
             </div>
           </div>
-          <div class="tile-bottom">
-            <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ runningPodCount ?? '-' }} running</span>
-              <span class="dot-item"><span class="dot red"></span>{{ failedPodCount ?? '-' }} failed</span>
-            </div>
-          </div>
+          
         </article>
-
-        <article class="summary-card">
-          <div class="tile-top">
-            <div class="tile-info">
-              <span class="tile-title">Workloads</span>
-              <span class="tile-value">{{ workloadSummaryAvailable ? workloadSummary.totalWorkloads ?? '-' : '-' }}</span>
-              <span class="tile-sub">{{ workloadSummaryAvailable && workloadSummary.healthyPct != null ? workloadSummary.healthyPct + '% healthy' : 'Workload summary unavailable' }}</span>
+        <article class="summary-card donut-card">
+          <div class="tile-main-content">
+            <div class="tile-left">
+              <div class="tile-icon-box bg-purple">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4.5v9L12 20l-8-4.5v-9z M12 11l8-4.5 M12 11L4 6.5 M12 11v9"></path></svg>
+              </div>
+              <div class="tile-info">
+                <div class="tile-title-row">
+                  <span class="tile-title">Deployments</span>
+                  <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Deployments</b><p>Deployments and their availability.</p></div></span>
+                </div>
+                <span class="tile-value">{{ clusterSummaryAvailable ? clusterSummary.deployments : '-' }}</span>
+                <span class="tile-sub">Total deployments</span>
+              </div>
             </div>
+            <div class="tile-dots"><span class="dot-item"><span class="dot green"></span>{{ clusterSummaryAvailable ? clusterSummary.deploymentsHealthy : '-' }} Available</span><span class="dot-item"><span class="dot orange"></span>{{ clusterSummaryAvailable ? clusterSummary.deploymentsUnhealthy : '-' }} Need attention</span></div>
           </div>
-          <div class="tile-bottom">
-            <div class="tile-dots">
-              <span class="dot-item"><span class="dot green"></span>{{ workloadSummaryAvailable ? (workloadSummary.healthyWorkloads ?? '-') : '-' }} healthy</span>
-              <span class="dot-item"><span class="dot red"></span>{{ workloadSummaryAvailable ? (workloadSummary.workloadsWithIssues ?? '-') : '-' }} issues</span>
-            </div>
+          <div class="tile-donut-wrap">
+          <div class="tile-donut">
+            <svg viewBox="0 0 36 36">
+              <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
+              <circle class="donut-fill purple" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="(deploymentsHealthyPct ?? 0) + ' 100'"></circle>
+            </svg>
+            <span class="donut-text">{{ deploymentsHealthyPct === null ? '-' : deploymentsHealthyPct + '%' }}</span>
           </div>
+          <span class="donut-sub">Available</span>
+        </div>
         </article>
-
         <article class="summary-card">
-          <div class="tile-top">
-            <div class="tile-info">
-              <span class="tile-title">Namespaces</span>
-              <span class="tile-value">{{ namespaceCount ?? '-' }}</span>
-              <span class="tile-sub">In this cluster</span>
+          <div class="tile-main-content">
+            <div class="tile-left">
+              <div class="tile-icon-box bg-blue">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h7 M10 12c4 0 4-6 9-6 M10 12c4 0 4 6 9 6"></path></svg>
+              </div>
+              <div class="tile-info">
+                <div class="tile-title-row">
+                  <span class="tile-title">Services</span>
+                  <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Services</b><p>Kubernetes Service objects in the cluster.</p></div></span>
+                </div>
+                <span class="tile-value">{{ serviceCount ?? '-' }}</span>
+                <span class="tile-sub">Total services</span>
+              </div>
             </div>
           </div>
+          
         </article>
-
         <article class="summary-card">
-          <div class="tile-top">
-            <div class="tile-info">
-              <span class="tile-title">Services</span>
-              <span class="tile-value">{{ serviceCount ?? '-' }}</span>
-              <span class="tile-sub">Cluster services</span>
+          <div class="tile-left">
+              <div class="tile-icon-box bg-green">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg>
+              </div>
+              <div class="tile-info">
+                <div class="tile-title-row">
+                  <span class="tile-title">Cluster Health</span>
+                  <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Cluster Health</b><p>Based on node readiness and deployment health.</p></div></span>
+                </div>
+                <div class="health-pill-wrap">
+                  <span class="health-pill" [class.healthy]="currentClusterInfo.status === 'Healthy'"
+                    [class.issues]="currentClusterInfo.status === 'Issues'">{{ currentClusterInfo.status }}</span>
+                </div>
+              </div>
             </div>
-          </div>
         </article>
       </section>
 

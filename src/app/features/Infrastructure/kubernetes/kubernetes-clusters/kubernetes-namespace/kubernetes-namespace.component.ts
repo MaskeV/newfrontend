@@ -135,6 +135,7 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
       this.totalPods = num(c.totalPods);
       this.runningPods = num(c.podsRunning);
       this.pendingPods = num(c.podsPending);
+      this.succeededPods = num(c.podsSucceeded);
       this.failedPods = num(c.podsFailed);
       this.podsUsagePercent = num(c.podsUsagePercent);
       this.cpuUsagePercent = num(c.cpuUsagePercent);
@@ -253,6 +254,7 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   runningPods = 0;
   pendingPods = 0;
   failedPods = 0;
+  succeededPods= 0;
   podsUsagePercent = 0;
 
   cpuUsagePercent = 0;

@@ -10,17 +10,17 @@ import { map } from 'rxjs';
 export class KubernetesService {
 
   private readonly BASE_URL = environment.baseUrl+'/k8s/api/cluster';
-  private readonly POD_METRICS_URL = 'http://localhost:12050/api/k8s/pod-metrics';
+  private readonly POD_METRICS_URL = 'http://localhost:12048/api/k8s/pod-metrics';
   private readonly LOGS_URL = environment.baseUrl+'/api/k8s/logs';
-  private readonly VOLUMES_URL = `http://localhost:12050/api/k8s/volumes`;
-  private readonly NODE_METRICS_URL = 'http://localhost:12050/api/k8s/node';
-  private readonly SERVICE_METRICS_URL = 'http://localhost:12050/api/k8s/service';
-  private readonly APISERVER_URL = 'http://localhost:12050/api/k8s/apiserver';
+  private readonly VOLUMES_URL = `http://localhost:12048/api/k8s/volumes`;
+  private readonly NODE_METRICS_URL = 'http://localhost:12048/api/k8s/node';
+  private readonly SERVICE_METRICS_URL = 'http://localhost:12048/api/k8s/service';
+  private readonly APISERVER_URL = 'http://localhost:12048/api/k8s/apiserver';
   private readonly STATEFULSET_URL = environment.baseUrl+'/api/k8s/statefulset';
-  private readonly DEPLOYMENT_METRICS_URL ='http://localhost:12050/api/k8s/deployment';
-  private readonly DAEMONSET_METRICS_URL = 'http://localhost:12050/api/k8s/daemonset';
-  private readonly PVPVC_METRICS_URL ='http://localhost:12050/api/k8s/pvpvc' ;
-  private readonly CLUSTER_URL = 'http://localhost:12050/api/k8s/cluster';
+  private readonly DEPLOYMENT_METRICS_URL ='http://localhost:12048/api/k8s/deployment';
+  private readonly DAEMONSET_METRICS_URL = 'http://localhost:12048/api/k8s/daemonset';
+  private readonly PVPVC_METRICS_URL ='http://localhost:12048/api/k8s/pvpvc' ;
+  private readonly CLUSTER_URL = 'http://localhost:12048/api/k8s/cluster';
   private readonly PROXY_URL = environment.baseUrl+'/api/k8s/proxy';
   private readonly CLUSTER_METADATA_URL = environment.baseUrl+'/api/k8s/metadata';
 

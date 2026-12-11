@@ -52,7 +52,7 @@
 
                 <!-- Active points on vertical line (HTML overlays for perfect circular dots) -->
                 <ng-container *ngIf="c.hovered">
-                    <div *ngFor="let s of c.series; let idx = index" class="chart-active-dot"
+                    <div *ngFor="let s of c.series; let idx = index" class="chart-active-dot" [hidden]="s.hoverVal === '-'"
                         [class.pulse-dot]="idx === 0" [style.left.%]="c.hoverCursorX" [style.top.%]="s.hoverY"
                         [style.background]="s.color">
                     </div>
@@ -196,14 +196,24 @@
                 <h2>Resource analysis</h2>
                 <p>Namespace resource usage over the selected time range.</p>
             </div>
-            <label class="ra-view">
-                <span>View as</span>
-                <select aria-label="Resource usage view" [(ngModel)]="resourceView" (ngModelChange)="onResourceViewChange()">
-                    <option value="request">% of request</option>
-                    <option value="limit">% of limit</option>
-                    <option value="absolute">Absolute values</option>
-                </select>
-            </label>
+            <div class="head-controls">
+                <label class="resource-aggregation-control">
+                    <span>View as</span>
+                    <select aria-label="View resource charts as" [(ngModel)]="resourceView" (ngModelChange)="onResourceViewChange()">
+                        <option value="request">% of request</option>
+                        <option value="limit">% of limit</option>
+                        <option value="absolute">Absolute usage</option>
+                    </select>
+                </label>
+                <label class="resource-aggregation-control">
+                    <span>Aggregation</span>
+                    <select aria-label="Aggregation" [(ngModel)]="aggregation" (ngModelChange)="onAggregationChange()">
+                        <option value="none">No aggregation</option>
+                        <option value="avg">Average</option>
+                        <option value="max">Maximum</option>
+                    </select>
+                </label>
+            </div>
         </div>
 
         <div class="row3">

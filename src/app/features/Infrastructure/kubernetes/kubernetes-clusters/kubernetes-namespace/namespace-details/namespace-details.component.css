@@ -1590,3 +1590,31 @@ button, input, select, textarea {
     font-size: 11.5px;
     color: #64748b;
 }
+
+.head-controls {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    flex-wrap: wrap;
+    max-width: 100%;
+}
+
+.resource-aggregation-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: #334155;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.resource-aggregation-control select {
+    min-width: 130px;
+    padding: 6px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: #1e293b;
+    cursor: pointer;
+}
