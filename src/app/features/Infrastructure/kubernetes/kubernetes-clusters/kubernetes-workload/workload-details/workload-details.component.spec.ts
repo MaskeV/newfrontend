@@ -48,13 +48,19 @@ describe('WorkloadDetailsComponent', () => {
         series: [{
           time_bucket: '202501011200',
           cpu_pct_of_request: 25,
+          cpu_pct_of_limit: 12.5,
+          cpu_usage_nanocores: 125000000,
           memory_pct_of_request: 50,
+          memory_pct_of_limit: 25,
+          memory_working_set_bytes: 1048576,
           network_rx_bytes_per_sec: 1000,
           network_tx_bytes_per_sec: 2000
         }],
         cpuRequestCores: 0.5,
+        cpuLimitCores: 1,
         cpuLimitLinePct: 200,
         memoryRequestBytes: 2097152,
+        memoryLimitBytes: 4194304,
         memoryLimitLinePct: 200
       })),
       tableWorkloadPods: jest.fn().mockReturnValue(of([{
@@ -167,6 +173,23 @@ describe('WorkloadDetailsComponent', () => {
       undefined,
       'max'
     );
+  });
+
+  it('shows View as and Aggregation controls and switches resource chart units', () => {
+    expect(fixture.nativeElement.querySelector('[aria-label="View resource charts as"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[aria-label="Aggregation"]')).toBeTruthy();
+
+    component.viewAs = 'limit';
+    component.onViewAsChange();
+    expect(component.usageCharts[0].series[0].data).toEqual([12.5]);
+    expect(component.usageCharts[0].unit).toBe('%');
+
+    component.viewAs = 'absolute';
+    component.onViewAsChange();
+    expect(component.usageCharts[0].series[0].data).toEqual([125]);
+    expect(component.usageCharts[0].unit).toBe('mCores');
+    expect(component.usageCharts[1].series[0].data).toEqual([1]);
+    expect(component.usageCharts[1].unit).toBe('MiB');
   });
 
   it('shows unavailable states when chart and allocation values are null', () => {

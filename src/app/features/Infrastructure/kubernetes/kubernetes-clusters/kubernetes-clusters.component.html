@@ -10,12 +10,6 @@
             {{ currentClusterInfo.provider }} · {{ currentClusterInfo.type }} · Kubernetes {{ currentClusterInfo.version }}
           </p>
         </div>
-        <label class="cluster-select-wrap">
-          <span>Cluster</span>
-          <select [ngModel]="selectedCluster" (ngModelChange)="onClusterChange($event)">
-            <option *ngFor="let cluster of clusters" [value]="cluster">{{ cluster }}</option>
-          </select>
-        </label>
       </div>
       <p *ngIf="loadError" role="alert">{{ loadError }}</p>
 

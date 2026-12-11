@@ -111,7 +111,14 @@
                 <p class="muted">CPU and memory usage for all pods of this workload.</p>
             </div>
             <div class="head-controls">
-                <span class="muted">Values shown as a percentage of workload requests.</span>
+                <label class="resource-aggregation-control">
+                    <span>View as</span>
+                    <select aria-label="View resource charts as" [(ngModel)]="viewAs" (ngModelChange)="onViewAsChange()">
+                        <option value="request">% of request</option>
+                        <option value="limit">% of limit</option>
+                        <option value="absolute">Absolute usage</option>
+                    </select>
+                </label>
                 <label class="resource-aggregation-control">
                     <span>Aggregation</span>
                     <select aria-label="Aggregation" [(ngModel)]="aggregation" (ngModelChange)="onAggregationChange()">
@@ -136,7 +143,7 @@
                     </div>
                 </div>
                 <div class="line-chart">
-                    <div class="y-axis"><span *ngFor="let tick of c.yTicks">{{ tick.value }} %</span></div>
+                    <div class="y-axis"><span *ngFor="let tick of c.yTicks">{{ tick.value }} {{ c.unit }}</span></div>
                     <div class="svg-wrap" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave()">
 
                         <!-- Tooltip Box (Animated: appears on graph hover) -->
@@ -146,7 +153,7 @@
                             <div class="tooltip-row" *ngFor="let s of c.series">
                                 <span class="tooltip-dot" [style.background]="s.color"></span>
                                 <span class="tooltip-metric">{{ s.name }}</span>
-                                <span class="tooltip-value">{{ s.hoverVal }} %</span>
+                                <span class="tooltip-value">{{ s.hoverVal }} {{ c.unit }}</span>
                             </div>
                         </div>
 

@@ -33,6 +33,7 @@ interface UsageChart {
   title: string;
   icon: string;
   color: string;
+  unit: string;
   series: UsageSeries[];
   times: string[];
   maxValue: number;
@@ -89,11 +90,14 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = ['Kubernetes', 'Cluster', 'Namespaces', 'Namespace', 'Workloads', 'Workload'];
   cluster = '';
   aggregation = 'none';
+  viewAs: 'request' | 'limit' | 'absolute' = 'request';
   loading = true;
   loadError = '';
   timeRange = 'Last 30 minutes';
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
+  private chartResponse: unknown;
+  private chartDetail: Record<string, unknown> = {};
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   podsUnavailable = false;
   servicesUnavailable = false;
@@ -247,6 +251,10 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
 
   onAggregationChange(): void {
     if (this.cluster && this.workload.name !== 'Workload') this.loadWorkload();
+  }
+
+  onViewAsChange(): void {
+    this.updateCharts(this.chartResponse, this.chartDetail);
   }
 
   private applyWorkloadResponse(response: {
@@ -454,6 +462,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   }
 
   private updateCharts(chartResponse: unknown, detail: Record<string, unknown>): void {
+    this.chartResponse = chartResponse;
+    this.chartDetail = detail;
     const chart = this.asRecord(chartResponse);
     const rawSeries = chart['series'];
     const points = Array.isArray(rawSeries) ? rawSeries.map(point => this.asRecord(point)) : [];
@@ -461,15 +471,19 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const cpu = this.asRecord(detail['cpu']);
     const memory = this.asRecord(detail['memory']);
     const cpuRequest = this.readNumber(chart['cpuRequestCores']) ?? this.readNumber(cpu['requestCores']);
+    const cpuLimit = this.readNumber(chart['cpuLimitCores']) ?? this.readNumber(cpu['limitCores']);
     const memoryRequest = this.readNumber(chart['memoryRequestBytes']) ?? this.readNumber(memory['requestBytes']);
+    const memoryLimit = this.readNumber(chart['memoryLimitBytes']) ?? this.readNumber(memory['limitBytes']);
     this.usageCharts = [
       this.metricChart(
-        'CPU Usage (% of request)', 'cpu', '#0ea5e9', points, 'cpu_pct_of_request',
-        cpuRequest, this.readNumber(chart['cpuLimitLinePct']), '#38bdf8', '#2f80ed', '#c026d3'
+        'CPU Usage', 'cpu', '#0ea5e9', points, 'cpu_pct_of_request', 'cpu_pct_of_limit',
+        'cpu_usage_nanocores', cpuRequest, cpuLimit, 1_000_000, 'mCores',
+        '#38bdf8', '#2f80ed', '#c026d3'
       ),
       this.metricChart(
-        'Memory Usage (% of request)', 'memory', '#16a34a', points, 'memory_pct_of_request',
-        memoryRequest, this.readNumber(chart['memoryLimitLinePct']), '#38bdf8', '#c026d3', '#2f80ed'
+        'Memory Usage', 'memory', '#16a34a', points, 'memory_pct_of_request', 'memory_pct_of_limit',
+        'memory_working_set_bytes', memoryRequest, memoryLimit, 1_048_576, 'MiB',
+        '#38bdf8', '#c026d3', '#2f80ed'
       ),
     ];
 
@@ -491,9 +505,9 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
         ...(rx.some(value => value !== null) ? [{ name: 'Incoming', color: '#f59e0b', dashed: false, data: rx }] : []),
         ...(tx.some(value => value !== null) ? [{ name: 'Outgoing', color: '#2f80ed', dashed: false, data: tx }] : []),
       ],
-      0
+      0,
+      'Mbps'
     );
-    this.netChart.title = 'Network I/O (Mbps)';
   }
 
   private metricChart(
@@ -501,27 +515,59 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     icon: string,
     color: string,
     points: Record<string, unknown>[],
-    valueKey: string,
+    requestPercentKey: string,
+    limitPercentKey: string,
+    absoluteKey: string,
     request: number | null,
-    limitPercent: number | null,
+    limit: number | null,
+    absoluteDivisor: number,
+    absoluteUnit: string,
     usageColor: string,
     requestColor: string,
     limitColor: string
   ): UsageChart {
     const values = points
-      .map(point => ({ value: this.readNumber(point[valueKey]), time: this.formatChartTime(point['time_bucket']) }))
+      .map(point => {
+        const requestPercent = this.readNumber(point[requestPercentKey]);
+        const limitPercent = this.readNumber(point[limitPercentKey]);
+        const absoluteValue = this.readNumber(point[absoluteKey]);
+        const value = this.viewAs === 'request'
+          ? requestPercent
+          : this.viewAs === 'limit'
+            ? limitPercent
+            : absoluteValue === null ? null : absoluteValue / absoluteDivisor;
+        return { value, time: this.formatChartTime(point['time_bucket']) };
+      })
       .filter((point): point is { value: number; time: string } => point.value !== null);
+    const unit = this.viewAs === 'absolute' ? absoluteUnit : '%';
+    const chartTitle = `${title} (${this.viewAs === 'absolute' ? absoluteUnit : `% of ${this.viewAs}`})`;
     const series: UsageSeries[] = [];
     if (values.length) {
       series.push({ name: 'Usage', color: usageColor, dashed: false, data: values.map(point => point.value) });
-      if (request !== null && request > 0) {
-        series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => 100) });
-      }
-      if (limitPercent !== null && request !== null && request > 0) {
-        series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limitPercent) });
+      if (this.viewAs === 'absolute') {
+        if (request !== null && request > 0) {
+          series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => request / absoluteDivisor) });
+        }
+        if (limit !== null && limit > 0) {
+          series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limit / absoluteDivisor) });
+        }
+      } else {
+        const requestLine = this.viewAs === 'request'
+          ? request !== null && request > 0 ? 100 : null
+          : request !== null && limit !== null && limit > 0 ? request / limit * 100 : null;
+        const limitLine = this.viewAs === 'request'
+          ? request !== null && limit !== null && request > 0 ? limit / request * 100 : null
+          : limit !== null && limit > 0 ? 100 : null;
+        if (requestLine !== null) {
+          series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => requestLine) });
+        }
+        if (limitLine !== null) {
+          series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limitLine) });
+        }
       }
     }
-    return this.buildChart(title, icon, color, values.map(point => point.time), series);
+    return this.buildChart(chartTitle, icon, color, values.map(point => point.time), series,
+      this.viewAs === 'absolute' ? 0 : 100, unit);
   }
 
   private buildChart(
@@ -530,7 +576,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     color: string,
     times: string[],
     series: UsageSeries[],
-    minimumScale = 100
+    minimumScale = 100,
+    unit = '%'
   ): UsageChart {
     const maxData = series
       .flatMap(item => item.data)
@@ -542,7 +589,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
       y,
       value: Math.round(maxValue * (1 - y / 120)),
     }));
-    return { title, icon, color, times, series, maxValue, yTicks };
+    return { title, icon, color, unit, times, series, maxValue, yTicks };
   }
 
   private emptyUsageChart(title: string, icon: string, color: string): UsageChart {
@@ -661,6 +708,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     title: 'Network I/O',
     icon: 'network',
     color: '#2f80ed',
+    unit: 'Mbps',
     series: [],
     times: [],
     maxValue: 1,
