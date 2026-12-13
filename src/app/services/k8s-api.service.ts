@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
-import { catchError, map } from 'rxjs/operators';
+import { catchError, map, shareReplay, tap } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
 
 /** Time range labels used by the Kubernetes pages' dropdowns. */
@@ -167,7 +167,21 @@ export interface K8sWorkloadSummary {
 export class K8sApiService {
   private readonly base = 'http://localhost:12050/api/k8s';
 
+  private readonly cache = new Map<string, { at: number; data$: Observable<any> }>();
+
   constructor(private http: HttpClient) {}
+
+  /** Share one response for 60s; failed (null) responses are not kept. */
+  private cached<T>(path: string): Observable<T | null> {
+    const hit = this.cache.get(path);
+    if (hit && Date.now() - hit.at < 60_000) return hit.data$;
+    const data$ = this.get<T>(path, {}).pipe(
+      tap(value => { if (value === null) this.cache.delete(path); }),
+      shareReplay(1)
+    );
+    this.cache.set(path, { at: Date.now(), data$ });
+    return data$;
+  }
 
   private get<T = any>(path: string, params: Record<string, string | undefined | null>): Observable<T | null> {
     let p = new HttpParams();
@@ -182,15 +196,15 @@ export class K8sApiService {
 
   /** Cluster dropdown: { clusterName: [{nodeName, hostName}] } */
   clusters() {
-    return this.get<Record<string, { nodeName: string; hostName: string }[]>>('clusters', {});
+    return this.cached<Record<string, { nodeName: string; hostName: string }[]>>('clusters');
   }
 
   /** Cluster inventory used by the Kubernetes landing page. */
   inventoryClusters() {
-    return this.get<{
+    return this.cached<{
       summary: K8sInventorySummary;
       clusters: K8sInventoryCluster[];
-    }>('inventory/clusters', {});
+    }>('inventory/clusters');
   }
 
   /* ---------- counts ---------- */

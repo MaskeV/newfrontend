@@ -2,7 +2,7 @@ import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, Subscription } from 'rxjs';
+import { forkJoin, Observable, Subscription } from 'rxjs';
 import { DateService } from '../../../../services/date.service';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
 import { ExportService, ExportColumn } from '../../../../services/export.service';
@@ -264,6 +264,9 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   eventsUnavailable = false;
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
+  private loadSubs = new Subscription();
+  /** Sections still waiting for their API; the template shimmers these. */
+  pending = new Set<string>();
 
   get nodeCount(): number | null {
     if (this.clusterSummaryAvailable) return this.clusterSummary.totalNodes;
@@ -419,10 +422,13 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.dateRangeSubscription.unsubscribe();
+    this.loadSubs.unsubscribe();
   }
 
   private loadClusterSummary(): void {
-    this.loading = true;
+    this.loadSubs.unsubscribe(); // cancels requests for the previous cluster / time range
+    this.loadSubs = new Subscription();
+    this.pending.clear();
     this.loadError = '';
     this.clusterSummary = {
       totalNodes: 0, totalPods: 0, podsRunning: 0, podsPending: 0, podsFailed: 0,
@@ -437,7 +443,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       podsPending: 0, podsFailed: 0, podsSucceeded: 0, podsUnknown: 0,
       byType: {}, byStatus: {}, byNamespace: []
     };
-    this.consumers = [];
+    this.updateConsumers(null);
     this.podsPerNode = [];
     this.namespaceRankings = { pods: null, memory: null, restarts: null };
     this.namespaceRankingsAvailable = false;
@@ -447,24 +453,14 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     this.eventsUnavailable = false;
     this.updateClusterCharts(null);
     const range = this.dateRange ?? 'Last 30 minutes';
-    forkJoin({
-      inventory: this.api.inventoryClusters(),
-      cluster: this.api.countCluster(this.selectedCluster, range),
-      workloads: this.api.countWorkloads(this.selectedCluster, range),
-      chart: this.api.chartCluster(this.selectedCluster, range),
-      nodes: this.api.tableNodes(this.selectedCluster, range),
-      workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
-      topNamespaces: this.api.tableTopNamespaces(this.selectedCluster, range),
-      events: this.api.tableClusterEvents(this.selectedCluster, range)
-    }).subscribe(data => {
-      this.loading = false;
+    const cluster = this.selectedCluster;
+    this.section('summary', forkJoin({
+      cluster: this.api.countCluster(cluster, range),
+      workloads: this.api.countWorkloads(cluster, range)
+    }), data => {
       if (!data.cluster && !data.workloads) {
-        this.loadError = `Could not load data for cluster "${this.selectedCluster}".`;
+        this.loadError = `Could not load data for cluster "${cluster}".`;
       }
-      const clusterHosts = this.clusterStructure[this.selectedCluster]?.map(node => node.hostName) ?? [];
-      this.inventoryCluster = data.inventory?.clusters?.find(cluster =>
-        cluster.name === this.selectedCluster || clusterHosts.includes(cluster.name)
-      ) ?? null;
       if (data.cluster) {
         this.clusterSummary = { ...this.clusterSummary, ...data.cluster };
         this.clusterSummaryAvailable = true;
@@ -484,19 +480,40 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
         totalPods: data.workloads?.totalPods ?? this.clusterSummary.totalPods,
         podsRunning: data.workloads?.podsRunning ?? this.clusterSummary.podsRunning,
         podsPending: data.workloads?.podsPending ?? this.clusterSummary.podsPending,
-        podsFailed: data.workloads?.podsFailed ?? this.clusterSummary.podsFailed,
-        namespaces: this.clusterSummary.namespaces
+        podsFailed: data.workloads?.podsFailed ?? this.clusterSummary.podsFailed
       };
-      this.updateClusterCharts(data.chart);
-      this.updateConsumers(data.workloadsTable);
-      this.namespaceRankings = this.parseNamespaceRankings(data.topNamespaces);
-      this.namespaceRankingsAvailable = data.topNamespaces !== null && data.topNamespaces !== undefined;
-      this.updateNodes(data.nodes);
-      this.nodesAvailable = data.nodes !== null;
-      this.clusterEvents = this.rowsFromResponse(data.events).map(row => this.mapEvent(row));
-      this.eventsUnavailable = data.events === null;
+    });
+    this.section('inventory', this.api.inventoryClusters(), inventory => {
+      const hosts = this.clusterStructure[cluster]?.map(node => node.hostName) ?? [];
+      this.inventoryCluster = inventory?.clusters?.find(c =>
+        c.name === cluster || hosts.includes(c.name)
+      ) ?? null;
+    });
+    this.section('chart', this.api.chartCluster(cluster, range), v => this.updateClusterCharts(v));
+    this.section('nodes', this.api.tableNodes(cluster, range), v => {
+      this.updateNodes(v);
+      this.nodesAvailable = v !== null;
+    });
+    this.section('consumers', this.api.tableWorkloads(cluster, range), v => this.updateConsumers(v));
+    this.section('rankings', this.api.tableTopNamespaces(cluster, range), v => {
+      this.namespaceRankings = this.parseNamespaceRankings(v);
+      this.namespaceRankingsAvailable = v !== null && v !== undefined;
+    });
+    this.section('events', this.api.tableClusterEvents(cluster, range), v => {
+      this.clusterEvents = this.rowsFromResponse(v).map(row => this.mapEvent(row));
+      this.eventsUnavailable = v === null;
       this.evPage = 1;
     });
+  }
+
+  private section<T>(key: string, source: Observable<T>, apply: (value: T) => void): void {
+    this.pending.add(key);
+    this.loadSubs.add(source.subscribe(value => {
+      apply(value);
+      this.pending.delete(key);
+      this.loading = this.pending.size > 0;
+    }));
+    this.loading = this.pending.size > 0;
   }
 
   /* ---------- Info tooltip placement (fixed, so it never gets clipped) ---------- */

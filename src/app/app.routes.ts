@@ -115,16 +115,6 @@ import { ElasticsearchClusterComponent } from './features/database/non-relationa
 import { ElasticsearchNodeComponent } from './features/database/non-relational/elasticsearch-cluster/elasticsearch-node/elasticsearch-node.component';
 import { ElasticsearchIndexComponent } from './features/database/non-relational/elasticsearch-cluster/elasticsearch-index/elasticsearch-index.component';
 import { CriticalFlowComponent } from './features/Configuration/admin-config/critical-flow/critical-flow.component';
-import { KubernetesComponent } from './features/Infrastructure/kubernetes/kubernetes.component';
-import { KubernetesClustersComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-clusters.component';
-import { KubernetesNamespaceComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-namespace/kubernetes-namespace.component';
-import { KubernetesWorkloadComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/kubernetes-workload.component';
-import { KubernetesNodeComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/kubernetes-node.component';
-import { NamespaceDetailsComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-namespace/namespace-details/namespace-details.component';
-import { NodeDetailsComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/node-details/node-details.component';
-import { WorkloadDetailsComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/workload-details/workload-details.component';
-import { PodDetailsComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/node-details/pod-details/pod-details.component';
-import { ServiceDetailsComponent } from './features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/workload-details/service-details/service-details.component';
 
 export const routes: Routes = [
 
@@ -316,67 +306,67 @@ export const routes: Routes = [
 
   {
     path: 'kubernetes', children: [
-      { path: '', component: KubernetesComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes.component').then(m => m.KubernetesComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'kubernetes-cluster', children: [
-      { path: '', component: KubernetesClustersComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-clusters.component').then(m => m.KubernetesClustersComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'kubernetes-clusters', children: [
-      { path: '', component: KubernetesClustersComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-clusters.component').then(m => m.KubernetesClustersComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'kubernetes-namespace', children: [
-      { path: '', component: KubernetesNamespaceComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-namespace/kubernetes-namespace.component').then(m => m.KubernetesNamespaceComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'kubernetes-workload', children: [
-      { path: '', component: KubernetesWorkloadComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/kubernetes-workload.component').then(m => m.KubernetesWorkloadComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'workload-details', children: [
-      { path: '', component: WorkloadDetailsComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/workload-details/workload-details.component').then(m => m.WorkloadDetailsComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'service-details', children: [
-      { path: '', component: ServiceDetailsComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-workload/workload-details/service-details/service-details.component').then(m => m.ServiceDetailsComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'kubernetes-node', children: [
-      { path: '', component: KubernetesNodeComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/kubernetes-node.component').then(m => m.KubernetesNodeComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'namespace-details', children: [
-      { path: '', component: NamespaceDetailsComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-namespace/namespace-details/namespace-details.component').then(m => m.NamespaceDetailsComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'node-details', children: [
-      { path: '', component: NodeDetailsComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/node-details/node-details.component').then(m => m.NodeDetailsComponent), canActivate: [AuthGuard] },
     ],
   },
 
   {
     path: 'pod-details', children: [
-      { path: '', component: PodDetailsComponent, canActivate: [AuthGuard] },
+      { path: '', loadComponent: () => import('./features/Infrastructure/kubernetes/kubernetes-clusters/kubernetes-node/node-details/pod-details/pod-details.component').then(m => m.PodDetailsComponent), canActivate: [AuthGuard] },
     ],
   },
 

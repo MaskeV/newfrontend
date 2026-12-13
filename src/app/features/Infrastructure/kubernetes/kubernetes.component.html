@@ -154,7 +154,7 @@
             </th>
             <th class="th-alerts" (click)="toggleSort('alertsCount')">
               <span>ALERTS</span>
-              <span class="th-alert-summary"
+              <span class="th-alert-summary" [class.skeleton]="loading"
                 [attr.aria-label]="'Critical: ' + criticalAlerts + ', warnings: ' + warningAlerts + ', normal: ' + normalAlerts">
                 {{ criticalAlerts }}C/{{ warningAlerts }}W/{{ normalAlerts }}N
               </span>
@@ -346,9 +346,14 @@
             </td>
           </tr>
 
-          <tr *ngIf="pagedClusters.length === 0">
+          <ng-container *ngIf="loading">
+            <tr *ngFor="let row of [1, 2, 3, 4, 5]">
+              <td *ngFor="let col of [1, 2, 3, 4, 5, 6, 7, 8, 9]"><span class="skeleton">&nbsp;</span></td>
+            </tr>
+          </ng-container>
+
+          <tr *ngIf="!loading && pagedClusters.length === 0">
             <td class="empty-state" [attr.colspan]="9">
-              <ng-container *ngIf="loading">Loading clusters…</ng-container>
               <ng-container *ngIf="!loading && loadError">{{ loadError }}</ng-container>
               <ng-container *ngIf="!loading && !loadError">No clusters match your filter or search criteria.</ng-container>
             </td>

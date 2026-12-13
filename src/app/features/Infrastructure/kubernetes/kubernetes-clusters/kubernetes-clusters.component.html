@@ -25,7 +25,7 @@
                   <span class="tile-title">Nodes</span>
                   <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Nodes</b><p>Nodes in the cluster and their readiness.</p></div></span>
                 </div>
-                <span class="tile-value">{{ nodeCount ?? '-' }}</span>
+                <span [class.skeleton]="pending.has('summary') || pending.has('nodes')" class="tile-value">{{ nodeCount ?? '-' }}</span>
                 <span class="tile-sub">Total nodes</span>
               </div>
             </div>
@@ -53,7 +53,7 @@
                   <span class="tile-title">Namespaces</span>
                   <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Namespaces</b><p>Logical partitions of the cluster.</p></div></span>
                 </div>
-                <span class="tile-value">{{ namespaceCount ?? '-' }}</span>
+                <span [class.skeleton]="pending.has('summary')" class="tile-value">{{ namespaceCount ?? '-' }}</span>
                 <span class="tile-sub">Total namespaces</span>
               </div>
             </div>
@@ -71,7 +71,7 @@
                   <span class="tile-title">Deployments</span>
                   <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Deployments</b><p>Deployments and their availability.</p></div></span>
                 </div>
-                <span class="tile-value">{{ clusterSummaryAvailable ? clusterSummary.deployments : '-' }}</span>
+                <span [class.skeleton]="pending.has('summary')" class="tile-value">{{ clusterSummaryAvailable ? clusterSummary.deployments : '-' }}</span>
                 <span class="tile-sub">Total deployments</span>
               </div>
             </div>
@@ -99,14 +99,14 @@
                   <span class="tile-title">Services</span>
                   <span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Services</b><p>Kubernetes Service objects in the cluster.</p></div></span>
                 </div>
-                <span class="tile-value">{{ serviceCount ?? '-' }}</span>
+                <span [class.skeleton]="pending.has('summary')" class="tile-value">{{ serviceCount ?? '-' }}</span>
                 <span class="tile-sub">Total services</span>
               </div>
             </div>
           </div>
           
         </article>
-        <article class="summary-card">
+        <article [class.sk-panel]="pending.has('summary')" class="summary-card">
           <div class="tile-left">
               <div class="tile-icon-box bg-green">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-7 4 14 3-7h4"></path></svg>
@@ -126,7 +126,7 @@
       </section>
 
       <section class="row row-trends" aria-label="Cluster utilization">
-        <article class="panel" *ngFor="let chart of trendCharts">
+        <article [class.sk-panel]="pending.has('chart')" class="panel" *ngFor="let chart of trendCharts">
           <header class="panel-header">
             <h2 class="panel-title">{{ chart.title }}</h2>
             <span class="info-wrap" (mouseenter)="placeTip($event)">
@@ -185,7 +185,7 @@
       </section>
 
       <section class="row row-consumers" aria-label="Top resource consumers">
-        <article class="panel" *ngFor="let consumer of consumers">
+        <article [class.sk-panel]="pending.has('consumers')" class="panel" *ngFor="let consumer of consumers">
           <header class="panel-header">
             <h2 class="panel-title">{{ consumer.title }}</h2>
             <span class="tile-sub">{{ consumer.usageHeader }}</span>
@@ -232,7 +232,7 @@
       </section>
 
       <section class="row row-bottom" aria-label="Namespace and node details">
-        <article class="panel">
+        <article [class.sk-panel]="pending.has('rankings') || pending.has('summary')" class="panel">
           <header class="panel-header">
             <h2 class="panel-title">Top namespaces</h2>
             <div class="seg" role="tablist" aria-label="Namespace metric">
@@ -271,7 +271,7 @@
           <p class="tile-sub">{{ nsMeta.totalLabel }}: {{ nsMeta.total }}</p>
         </article>
 
-        <article class="panel">
+        <article [class.sk-panel]="pending.has('nodes')" class="panel">
           <header class="panel-header">
             <h2 class="panel-title">Pods per node</h2>
             <a class="view-all" (click)="goToNodes()">View nodes</a>
@@ -312,7 +312,7 @@
           </div>
         </article>
 
-        <article class="panel restarts-panel">
+        <article [class.sk-panel]="pending.has('chart')" class="panel restarts-panel">
           <header class="panel-header">
             <h2 class="panel-title">{{ restartsChart.title }}</h2>
           </header>
@@ -357,7 +357,7 @@
       </section>
 
       <section class="row row-events">
-        <article class="panel events-panel">
+        <article [class.sk-panel]="pending.has('events')" class="panel events-panel">
           <header class="panel-header">
             <h2 class="panel-title">Cluster events</h2>
             <div class="events-header-actions">
