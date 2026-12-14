@@ -34,6 +34,7 @@ describe('WorkloadDetailsComponent', () => {
         replicasDesired: 3,
         totalPods: 4,
         podsRunning: 3,
+        podsSucceeded: 0,
         podsPending: 1,
         podsFailed: 0,
         cpuMillicoresAvgPerPod: 125,
@@ -131,6 +132,8 @@ describe('WorkloadDetailsComponent', () => {
 
   it('uses live workload metrics and table data without generated manifest content', () => {
     expect(component.kpis.find(kpi => kpi.label === 'Replicas')?.value).toBe('2 / 3');
+    expect(component.kpis.find(kpi => kpi.label === 'Total Pods')?.sub)
+      .toBe('Running 3 | Succeeded 0 | Pending 1 | Failed 0');
     expect(component.kpis.find(kpi => kpi.label === 'CPU Usage (avg)')?.value).toBe('125 mCores');
     expect(component.pods[0].name).toBe('payments-api-123');
     expect(component.logs[0].stream).toBe('stderr');

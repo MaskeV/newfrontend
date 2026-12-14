@@ -5,7 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
 import { DateService } from '../../../../../services/date.service';
-import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sTimeRange, num } from '../../../../../services/k8s-api.service';
+import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sPaginatedResponse, K8sTimeRange, num } from '../../../../../services/k8s-api.service';
 import { Subscription } from 'rxjs';
 
 type Severity = 'high' | 'med' | '';
@@ -63,6 +63,13 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   private dateRangeSubscription = new Subscription();
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
 
+  // Server-side paging: used while no search / status filter is active (the API cannot filter yet).
+  private serverPaged = false;
+  private serverTotal = 0;
+  private serverTotalPages = 1;
+  private namespaceRequest?: Subscription;
+  private exportRequest?: Subscription;
+
   columnsMenuOpen = false;
   columns = [
     { key: 'pods', label: 'Pods' },
@@ -110,6 +117,8 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.dateRangeSubscription.unsubscribe();
+    this.namespaceRequest?.unsubscribe();
+    this.exportRequest?.unsubscribe();
   }
 
   selectCluster(cluster: string): void {
@@ -146,19 +155,75 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
       this.storageUsagePercent = num(c.storageUsagePercent);
       this.storageDetail = c.storageRequestedGiB == null ? '-' : `${c.storageRequestedGiB} GiB requested`;
     });
-    this.api.tableNamespaces(this.selectedCluster, this.requestRange).subscribe(rows => {
+    this.currentPage = 1;
+    this.loadNamespaces();
+  }
+
+  private hasClientSideFilters(): boolean {
+    return Boolean(this.searchTerm.trim() || this.statusFilter !== 'All');
+  }
+
+  private mapNamespaces(rows: any[]): NamespaceRow[] {
+    return rows.map(r => ({
+      ...r,
+      cluster: this.selectedCluster,   // the API's "cluster" field is not the name; use the selected one
+      podsUsed: num(r.podsUsed), podsTotal: num(r.podsTotal),
+      deployments: num(r.deployments), services: num(r.services),
+      cpu: num(r.cpu), memory: num(r.memory),
+      alertLevel: r.alertLevel ?? 'none'
+    }));
+  }
+
+  /**
+   * One page from the server while no search / status filter is active. With a filter the whole list is read once
+   * and filtered and paged here, because the API has no filter parameters.
+   */
+  private loadNamespaces(): void {
+    if (!this.selectedCluster) return;
+    this.namespaceRequest?.unsubscribe();
+    this.loading = true;
+    const useServerPagination = !this.hasClientSideFilters();
+
+    const fail = (): void => {
       this.loading = false;
-      if (!rows) { this.loadError = true; this.namespaces = []; return; }
-      this.namespaces = rows.map(r => ({
-        ...r,
-        cluster: this.selectedCluster,   // the API's "cluster" field is not the name; use the selected one
-        podsUsed: num(r.podsUsed), podsTotal: num(r.podsTotal),
-        deployments: num(r.deployments), services: num(r.services),
-        cpu: num(r.cpu), memory: num(r.memory),
-        alertLevel: r.alertLevel ?? 'none'
-      }));
-      this.currentPage = 1;
-    });
+      this.loadError = true;
+      this.namespaces = [];
+      this.serverPaged = useServerPagination;
+      this.serverTotal = 0;
+      this.serverTotalPages = 1;
+    };
+
+    if (useServerPagination) {
+      this.namespaceRequest = this.api.tableNamespacesPage(
+        this.selectedCluster, this.requestRange, this.currentPage, this.itemsPerPage
+      ).subscribe(res => {
+        if (!res || !Array.isArray(res.rows)) { fail(); return; }
+        if (res.rows.length === 0 && res.totalPages > 0 && res.page > res.totalPages) {
+          this.currentPage = res.totalPages;     // the list got shorter while the page was open
+          this.loadNamespaces();
+          return;
+        }
+        this.loading = false;
+        this.serverPaged = true;
+        this.serverTotal = res.totalRows;
+        this.serverTotalPages = res.totalPages;
+        this.currentPage = res.page;
+        this.namespaces = this.mapNamespaces(res.rows);
+      });
+    } else {
+      this.namespaceRequest = this.api.tableNamespaces(this.selectedCluster, this.requestRange).subscribe(rows => {
+        if (!rows) { fail(); return; }
+        this.loading = false;
+        this.serverPaged = false;
+        this.namespaces = this.mapNamespaces(rows);
+      });
+    }
+  }
+
+  /** Search or status changed: back to page 1, and switch between server and local paging when needed. */
+  onFilterChange(): void {
+    this.currentPage = 1;
+    if (this.hasClientSideFilters() === this.serverPaged) this.loadNamespaces();
   }
 
   onNamespaceClick(ns: NamespaceRow): void {
@@ -185,7 +250,7 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   setStatusFilter(status: string): void {
     this.statusFilter = status;
     this.statusMenuOpen = false;
-    this.currentPage = 1;
+    this.onFilterChange();
   }
 
   toggleColumnsMenu(): void {
@@ -205,7 +270,18 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
 
   exportNamespaces(format: 'xlsx' | 'csv'): void {
     this.exportMenuOpen = false;
-    const fullDataset = this.filteredNamespaces;
+    if (this.serverPaged) {
+      // only one page is in memory: read the whole list for the file
+      this.exportRequest?.unsubscribe();
+      this.exportRequest = this.api.tableNamespaces(this.selectedCluster, this.requestRange).subscribe(rows => {
+        if (rows) this.downloadNamespaces(this.mapNamespaces(rows), format);
+      });
+      return;
+    }
+    this.downloadNamespaces(this.filteredNamespaces, format);
+  }
+
+  private downloadNamespaces(fullDataset: NamespaceRow[], format: 'xlsx' | 'csv'): void {
     const columns: ExportColumn<NamespaceRow>[] = [
       { header: 'Namespace Name', field: 'name' },
       { header: 'Cluster', field: 'cluster' },
@@ -274,11 +350,19 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
     });
   }
 
+  /** Rows of the whole list (all pages). */
+  get totalRows(): number {
+    return this.serverPaged ? this.serverTotal : this.filteredNamespaces.length;
+  }
+
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredNamespaces.length / (this.itemsPerPage || 10)));
+    return this.serverPaged
+      ? Math.max(1, this.serverTotalPages)
+      : Math.max(1, Math.ceil(this.filteredNamespaces.length / (this.itemsPerPage || 10)));
   }
 
   get pagedNamespaces(): NamespaceRow[] {
+    if (this.serverPaged) return this.namespaces;     // the server already sent just this page
     const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
     const start = (this.currentPage - 1) * pageSize;
     return this.filteredNamespaces.slice(start, start + pageSize);
@@ -286,12 +370,17 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
 
   get startIndex(): number {
     const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
-    return this.filteredNamespaces.length === 0 ? 0 : (this.currentPage - 1) * pageSize + 1;
+    return this.totalRows === 0 ? 0 : (this.currentPage - 1) * pageSize + 1;
   }
 
   get endIndex(): number {
     const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
-    return Math.min(this.currentPage * pageSize, this.filteredNamespaces.length);
+    return Math.min(this.currentPage * pageSize, this.totalRows);
+  }
+
+  /** Page changed: ask the server for it, or just re-slice the rows already in memory. */
+  private pageChanged(): void {
+    if (this.serverPaged) this.loadNamespaces();
   }
 
   onItemsPerPageChange(): void {
@@ -299,23 +388,27 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
       this.itemsPerPage = 10;
     }
     this.currentPage = 1;
+    this.pageChanged();
   }
 
   previousPage(): void {
     if (this.currentPage > 1) {
       this.currentPage--;
+      this.pageChanged();
     }
   }
 
   nextPage(): void {
     if (this.currentPage < this.totalPages) {
       this.currentPage++;
+      this.pageChanged();
     }
   }
 
   goToPage(page: any): void {
-    if (page !== '...') {
+    if (page !== '...' && page !== this.currentPage) {
       this.currentPage = page;
+      this.pageChanged();
     }
   }
 

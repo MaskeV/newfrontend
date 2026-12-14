@@ -214,6 +214,11 @@ export class K8sApiService {
   /* ---------- tables ---------- */
   tableNodes(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/nodes', { cluster, ...k8sRange(range) }); }
   tableNamespaces(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/namespaces', { cluster, ...k8sRange(range) }); }
+  tableNamespacesPage(cluster: string, range: K8sTimeRange, page: number, size: number) {
+    return this.get<K8sPaginatedResponse<any>>('table/namespaces', {
+      cluster, page: String(page), size: String(size), ...k8sRange(range)
+    });
+  }
   tableTopWorkloads(cluster: string, range: K8sTimeRange) { return this.get<any>('table/topWorkloads', { cluster, ...k8sRange(range) }); }
   tableTopNamespaces(cluster: string, range: K8sTimeRange) { return this.get<any>('table/topNamespaces', { cluster, ...k8sRange(range) }); }
   tableClusterEvents(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/clusterEvents', { cluster, ...k8sRange(range) }); }

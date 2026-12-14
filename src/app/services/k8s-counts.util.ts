@@ -60,7 +60,8 @@ export function podCounts(workloadCount: unknown, fallback: unknown) {
     numberOf((workloadCount as Rec | null)?.[key]) ?? numberOf((fallback as Rec | null)?.[key]) ?? 0;
   const total = read('totalPods');
   const running = read('podsRunning');
+  const succeeded = read('podsSucceeded');
   const pending = read('podsPending');
   const failed = read('podsFailed');
-  return { total, running, pending, failed, other: Math.max(0, total - running - pending - failed) };
+  return { total, running, succeeded, pending, failed };
 }

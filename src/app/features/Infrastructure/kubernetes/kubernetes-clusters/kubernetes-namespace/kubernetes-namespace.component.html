@@ -73,9 +73,9 @@
                         <div class="tile-bottom-left">
                             <div class="tile-dots">
                                 <span class="dot-item"><span class="dot green"></span>{{ runningPods }} Running</span>
-                                 <span class="dot-item"><span class="dot green"></span>{{  succeededPods }} Succeeded</span>
-                                  <span class="dot-item"><span class="dot green"></span>{{ failedPods }} Failed</span>
+                                <span class="dot-item"><span class="dot green"></span>{{ succeededPods }} Succeeded</span>
                                 <span class="dot-item"><span class="dot yellow"></span>{{ pendingPods }} Pending</span>
+                                <span class="dot-item"><span class="dot red"></span>{{ failedPods }} Failed</span>
                             </div>
                             <div class="tile-bar-track">
                                 <div class="tile-bar-fill purple" [style.width.%]="podsUsagePercent"></div>
@@ -239,7 +239,7 @@
                                 <path d="M21 21l-4.35-4.35" />
                             </svg>
                             <input type="text" placeholder="Search namespaces..." [(ngModel)]="searchTerm"
-                                (ngModelChange)="currentPage = 1" />
+                                (ngModelChange)="onFilterChange()" />
                         </div>
 
                         <!-- Export Dropdown -->
@@ -425,7 +425,7 @@
                 <!-- Pagination -->
                 <div class="mrum-pagination-container">
                     <div class="mrum-showing-text">
-                        Showing {{ startIndex }} to {{ endIndex }} of {{ filteredNamespaces.length }} namespaces
+                        Showing {{ startIndex }} to {{ endIndex }} of {{ totalRows }} namespaces
                     </div>
                     <div class="mrum-pagination-controls">
                         <div class="mrum-per-page">

@@ -326,6 +326,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const replicasDesired = this.readNumber(count['replicasDesired']);
     const totalPods = this.readNumber(count['totalPods']);
     const runningPods = this.readNumber(count['podsRunning']);
+    const succeededPods = this.readNumber(count['podsSucceeded']);
     const pendingPods = this.readNumber(count['podsPending']);
     const failedPods = this.readNumber(count['podsFailed']);
     const cpuAvg = this.readNumber(count['cpuMillicoresAvgPerPod']);
@@ -373,7 +374,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
         label: 'Total Pods', value: resolvedTotalPods === null ? '-' : String(resolvedTotalPods),
         icon: 'pods', tone: 'tone-blue',
         sub: runningPods !== null
-          ? `Running ${runningPods}${pendingPods !== null ? ` | Pending ${pendingPods}` : ''}${failedPods !== null ? ` | Failed ${failedPods}` : ''}`
+          ? `Running ${runningPods} | Succeeded ${succeededPods ?? '-'} | Pending ${pendingPods ?? '-'} | Failed ${failedPods ?? '-'}`
           : 'Phase counts unavailable',
         danger: false,
       },

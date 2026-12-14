@@ -186,6 +186,8 @@
                             <div class="tile-bottom-left">
                                 <div class="tile-dots">
                                     <span class="dot-item"><span class="dot green"></span>{{ summary?.podsRunning ?? '-' }} Running</span>
+                                    <span class="dot-item"><span class="dot green"></span>{{ summary?.podsSucceeded ?? '-' }} Succeeded</span>
+                                    <span class="dot-item"><span class="dot yellow"></span>{{ summary?.podsPending ?? '-' }} Pending</span>
                                     <span class="dot-item"><span class="dot red"></span>{{ summary?.podsFailed ?? '-' }} Failed</span>
                                 </div>
                                 <div class="tile-bar-track">

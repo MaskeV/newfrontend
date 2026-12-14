@@ -47,7 +47,7 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   nodesWithIssuesPct = 0;
   totalPods = 0;
   podsRunning = 0;
-  completedPods = 0;
+  podsSucceeded = 0;
   runningPct = 0;
   podsPending = 0;
   podsFailed = 0;
@@ -439,9 +439,9 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
       const pods = podCounts(workloads, c);
       this.totalPods = pods.total;
       this.podsRunning = pods.running;
+      this.podsSucceeded = pods.succeeded;
       this.podsPending = pods.pending;
       this.podsFailed = pods.failed;
-      this.completedPods = pods.other;
       this.runningPct = percentOf(pods.running, pods.total);
       this.podCapacity = num(c.podCapacity);
       this.podCapacityUtilizedPct = num(c.podCapacityUtilizedPct);
