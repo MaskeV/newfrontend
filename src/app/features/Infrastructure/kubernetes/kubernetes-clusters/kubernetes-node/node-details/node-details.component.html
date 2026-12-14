@@ -338,7 +338,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ podStartIndex }} to {{ podEndIndex }} of {{ filteredPods.length }} pods
+                    Showing {{ podStartIndex }} to {{ podEndIndex }} of {{ podTotal }} pods
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -399,7 +399,7 @@
                     </div>
                 </div>
             </div>
-            <p class="hint">Contains {{ filteredEvents.length }} events.</p>
+            <p class="hint">Contains {{ evTotal }} events.</p>
             <div class="tbl-wrap">
                 <table class="tbl ev">
                     <thead>
@@ -426,7 +426,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
+                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ evTotal }} events
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">

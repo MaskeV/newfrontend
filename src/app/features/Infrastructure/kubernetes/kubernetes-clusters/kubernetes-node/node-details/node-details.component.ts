@@ -89,16 +89,30 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
   donuts: any[] = [];
   conditions: any[] = [];
   pods: any[] = [];
+  private podNamespaces: string[] = [];
+  private podServer = { total: 0, pages: 1 };
+  private evServer = { total: 0, pages: 1 };
+  private podRequest?: Subscription;
+  private evRequest?: Subscription;
+  // Search is not supported by the API, so searching loads the full list.
+  get podTotal(): number { return this.search.trim() ? this.filteredPods.length : this.podServer.total; }
+  get evTotal(): number { return this.evSearch.trim() ? this.filteredEvents.length : this.evServer.total; }
   events: any[] = [];
   unavailableSections: string[] = [];
 
-  search = '';
+  private _search: string = '';
+  get search(): string { return this._search; }
+  set search(v: string) { this._search = v; this.podPage = 1; }
   statusFilter = 'All';
-  nsFilter = 'All';
+  private _nsFilter: string = 'All';
+  get nsFilter(): string { return this._nsFilter; }
+  set nsFilter(v: string) { this._nsFilter = v; this.podPage = 1; }
 
   // Pods pagination
   podItemsPerPage = 10;
-  podPage = 1;
+  private _podPage: number = 1;
+  get podPage(): number { return this._podPage; }
+  set podPage(v: number) { this._podPage = v; this.loadPods(); }
 
   // Backward compatibility alias for page
   get page(): number { return this.podPage; }
@@ -113,27 +127,27 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
   }
 
   get namespaceOptions(): string[] {
-    return [...new Set(this.pods.map(p => p.ns).filter((namespace: string) => namespace && namespace !== '-'))];
+    return this.podNamespaces;
   }
 
   get podTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredPods.length / (this.podItemsPerPage || 10)));
+    return this.search.trim() ? Math.max(1, Math.ceil(this.filteredPods.length / (this.podItemsPerPage || 10))) : this.podServer.pages;
   }
 
   get pagedPods() {
     const pageSize = this.podItemsPerPage && this.podItemsPerPage > 0 ? this.podItemsPerPage : 10;
     const start = (this.podPage - 1) * pageSize;
-    return this.filteredPods.slice(start, start + pageSize);
+    return this.search.trim() ? this.filteredPods.slice(start, start + pageSize) : this.filteredPods;
   }
 
   get podStartIndex(): number {
     const pageSize = this.podItemsPerPage && this.podItemsPerPage > 0 ? this.podItemsPerPage : 10;
-    return this.filteredPods.length === 0 ? 0 : (this.podPage - 1) * pageSize + 1;
+    return this.podTotal === 0 ? 0 : (this.podPage - 1) * pageSize + 1;
   }
 
   get podEndIndex(): number {
     const pageSize = this.podItemsPerPage && this.podItemsPerPage > 0 ? this.podItemsPerPage : 10;
-    return Math.min(this.podPage * pageSize, this.filteredPods.length);
+    return Math.min(this.podPage * pageSize, this.podTotal);
   }
 
   onPodItemsPerPageChange(): void {
@@ -179,33 +193,37 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Node Events pagination
-  evSearch = '';
+  private _evSearch: string = '';
+  get evSearch(): string { return this._evSearch; }
+  set evSearch(v: string) { this._evSearch = v; this.evPage = 1; }
   get filteredEvents() {
     const q = this.evSearch.trim().toLowerCase();
     if (!q) return this.events;
     return this.events.filter(e => e.time.toLowerCase().includes(q) || e.type.toLowerCase().includes(q) || e.reason.toLowerCase().includes(q) || e.msg.toLowerCase().includes(q));
   }
   evItemsPerPage = 10;
-  evPage = 1;
+  private _evPage: number = 1;
+  get evPage(): number { return this._evPage; }
+  set evPage(v: number) { this._evPage = v; this.loadEvents(); }
 
   get evTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10)));
+    return this.evSearch.trim() ? Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10))) : this.evServer.pages;
   }
 
   get pagedEvents() {
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
     const start = (this.evPage - 1) * pageSize;
-    return this.filteredEvents.slice(start, start + pageSize);
+    return this.evSearch.trim() ? this.filteredEvents.slice(start, start + pageSize) : this.filteredEvents;
   }
 
   get evStartIndex(): number {
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
+    return this.evTotal === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
   }
 
   get evEndIndex(): number {
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.filteredEvents.length);
+    return Math.min(this.evPage * pageSize, this.evTotal);
   }
 
   onEvItemsPerPageChange(): void {
@@ -428,19 +446,19 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     const requestId = ++this.loadId;
     const range = this.requestRange;
     this.unavailableSections = [];
+    this.podPage = 1;   // the setters load page 1
+    this.evPage = 1;
+    this.api.tablePods(this.node.name, range).subscribe(rows =>
+      this.podNamespaces = [...new Set((rows ?? []).map((r: any) => r.namespace).filter(Boolean))] as string[]);
     forkJoin({
       details: this.api.detailsNode(this.node.name, range),
       chart: this.api.chartNode(this.node.name, range, undefined, this.aggregation),
-      pods: this.api.tablePods(this.node.name, range),
-      conditions: this.api.tableNodeConditions(this.node.name, range),
-      events: this.api.tableNodeEvents(this.node.name, range)
+      conditions: this.api.tableNodeConditions(this.node.name, range)
     }).subscribe(data => {
       if (requestId !== this.loadId) return;
       if (!data.details) this.unavailableSections.push('Node summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
-      if (!data.pods) this.unavailableSections.push('Pods');
       if (!data.conditions) this.unavailableSections.push('Conditions');
-      if (!data.events) this.unavailableSections.push('Events');
 
       const details: any = data.details || {};
       const cpu = details.cpu || {};
@@ -466,18 +484,43 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
         status: dash(row.status),
         since: dash(row.lastTransitionTime ?? row.since)
       }));
-      this.pods = (data.pods || []).map((row: any) => ({
-        name: dash(row.name), ns: dash(row.namespace), status: dash(row.status),
-        ready: dash(row.ready), restarts: dash(row.restarts),
-        cpu: row.cpuMillicores == null ? '-' : `${row.cpuMillicores} mCores`,
-        mem: this.bytes(row.memoryBytes), age: dash(row.age)
-      }));
-      this.events = (data.events || []).map((row: any) => ({
-        time: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), msg: dash(row.message)
-      }));
       this.charts = this.buildCharts(data.chart);
       this.donuts = this.buildDonuts(cpu, memory, filesystem);
     });
+  }
+
+  private loadPods(): void {
+    if (!this.node.name) return;
+    this.podRequest?.unsubscribe();
+    const range = this.requestRange;
+    const namespace = this.nsFilter === 'All' ? undefined : this.nsFilter;
+    const set = (rows: any[] | null) => this.pods = (rows ?? []).map(row => ({
+      name: dash(row.name), ns: dash(row.namespace), status: dash(row.status),
+      ready: dash(row.ready), restarts: dash(row.restarts),
+      cpu: row.cpuMillicores == null ? '-' : `${row.cpuMillicores} mCores`,
+      mem: this.bytes(row.memoryBytes), age: dash(row.age)
+    }));
+    this.podRequest = this.search.trim()
+      ? this.api.tablePods(this.node.name, range, namespace).subscribe(set)
+      : this.api.tablePage('pods', { node: this.node.name, namespace }, range, this.podPage, this.podItemsPerPage || 10).subscribe(res => {
+          this.podServer = { total: res?.totalRows ?? 0, pages: Math.max(1, res?.totalPages ?? 1) };
+          set(res?.rows ?? null);
+        });
+  }
+
+  private loadEvents(): void {
+    if (!this.node.name) return;
+    this.evRequest?.unsubscribe();
+    const range = this.requestRange;
+    const set = (rows: any[] | null) => this.events = (rows ?? []).map(row => ({
+      time: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), msg: dash(row.message)
+    }));
+    this.evRequest = this.evSearch.trim()
+      ? this.api.tableNodeEvents(this.node.name, range).subscribe(set)
+      : this.api.tablePage('nodeEvents', { node: this.node.name }, range, this.evPage, this.evItemsPerPage || 10).subscribe(res => {
+          this.evServer = { total: res?.totalRows ?? 0, pages: Math.max(1, res?.totalPages ?? 1) };
+          set(res?.rows ?? null);
+        });
   }
 
   onAggregationChange(): void {

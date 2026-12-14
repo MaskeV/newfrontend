@@ -1,3 +1,4 @@
+import { PagedTable } from '../../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -64,6 +65,14 @@ interface DonutSegment {
   color: string;
 }
 
+const format = (value: unknown, suffix = '') =>
+        typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
+const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
+        if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
+        const divisor = unit === 'GiB' ? 1024 ** 3 : 1024 ** 2;
+        return `${Number((value / divisor).toFixed(2))} ${unit}`;
+      };
+
 @Component({
   selector: 'app-pod-details',
   standalone: true,
@@ -72,6 +81,47 @@ interface DonutSegment {
   styleUrls: ['./pod-details.component.css']
 })
 export class PodDetailsComponent implements OnInit, OnDestroy {
+  private containerTable = new PagedTable(
+    () => !!this.containerSearch.trim(),
+    () => this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
+    () => this.api.tablePage('containers', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.containerPage, this.containerSize),
+    rows => this.containers = rows.map((row: any) => ({
+        name: dash(row.name), image: dash(row.image), state: dash(row.state),
+        ready: row.ready == null ? '-' : row.ready ? 'Ready' : 'Not ready',
+        restarts: dash(row.restarts),
+        cpuUsage: row.cpuMillicores == null ? '-' : `${format(row.cpuMillicores)} mCores`,
+        memUsage: bytes(row.memoryBytes)
+      })));
+  private get containerSize(): number { return this.containerItemsPerPage > 0 ? this.containerItemsPerPage : 10; }
+  get containerTotal(): number { return (!!this.containerSearch.trim()) ? this.filteredContainers.length : this.containerTable.total; }
+  private vmTable = new PagedTable(
+    () => !!this.vmSearch.trim(),
+    () => this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
+    () => this.api.tablePage('podVolumes', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.vmPage, this.vmSize),
+    rows => this.volumeMounts = rows.map((row: any) => ({
+        name: dash(row.name), path: dash(row.mountPath ?? row.path), type: dash(row.type),
+        source: dash(row.source), readOnly: row.readOnly == null ? '-' : row.readOnly ? 'Yes' : 'No'
+      })));
+  private get vmSize(): number { return this.vmItemsPerPage > 0 ? this.vmItemsPerPage : 10; }
+  get vmTotal(): number { return (!!this.vmSearch.trim()) ? this.filteredVolumeMounts.length : this.vmTable.total; }
+  private peTable = new PagedTable(
+    () => !!this.peSearch.trim(),
+    () => this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
+    () => this.api.tablePage('podEvents', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.pePage, this.peSize),
+    rows => this.podEvents = rows.map((row: any) => ({
+        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message)
+      })));
+  private get peSize(): number { return this.peItemsPerPage > 0 ? this.peItemsPerPage : 10; }
+  get peTotal(): number { return (!!this.peSearch.trim()) ? this.filteredPodEvents.length : this.peTable.total; }
+  private logTable = new PagedTable(
+    () => !!this.logSearch.trim(),
+    () => this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
+    () => this.api.tablePage('logs', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.logPage, this.logSize),
+    rows => this.logs = rows.map((row: any) => ({
+        timestamp: dash(row.timestamp), message: dash(row.message)
+      })));
+  private get logSize(): number { return this.logItemsPerPage > 0 ? this.logItemsPerPage : 10; }
+  get logTotal(): number { return (!!this.logSearch.trim()) ? this.filteredLogs.length : this.logTable.total; }
   breadcrumbs = ['Kubernetes', '', 'Namespaces', '', 'Pods'];
   podName = '';
   cluster = '';
@@ -115,33 +165,26 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     const requestId = ++this.loadId;
     const range = this.requestRange;
     this.unavailableSections = [];
+    this._containerPage = 1; this.containerTable.load();
+    this._vmPage = 1; this.vmTable.load();
+    this._pePage = 1; this.peTable.load();
+    this._logPage = 1; this.logTable.load();
     forkJoin({
       details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName, range),
       chart: this.api.chartPod(this.cluster, this.podMeta.namespace, this.podName, range, undefined, this.aggregation),
       containers: this.api.tableContainers(this.cluster, this.podMeta.namespace, this.podName, range),
-      volumes: this.api.tablePodVolumes(this.cluster, this.podMeta.namespace, this.podName, range),
-      events: this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, range),
-      logs: this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, range)
     }).subscribe(data => {
       if (requestId !== this.loadId) return;
       if (!data.details) this.unavailableSections.push('Pod summary');
       if (!data.chart) this.unavailableSections.push('Resource charts');
       if (!data.containers) this.unavailableSections.push('Containers');
-      if (!data.volumes) this.unavailableSections.push('Volumes');
-      if (!data.events) this.unavailableSections.push('Events');
-      if (!data.logs) this.unavailableSections.push('Logs');
       this.unavailableSections.push('Processes (not collected)');
 
       const details: any = data.details || {};
       const cpu = details.cpu || {};
       const memory = details.memory || {};
-      const format = (value: unknown, suffix = '') =>
-        typeof value === 'number' && Number.isFinite(value) ? `${Number(value.toFixed(2))}${suffix}` : '-';
-      const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
-        if (typeof value !== 'number' || !Number.isFinite(value)) return '-';
-        const divisor = unit === 'GiB' ? 1024 ** 3 : 1024 ** 2;
-        return `${Number((value / divisor).toFixed(2))} ${unit}`;
-      };
+
+
       this.status = { state: dash(details.status), detail: dash(details.qosClass) };
       this.podMeta = {
         namespace: dash(details.namespace),
@@ -338,23 +381,10 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.networkYMax = niceMax([...this.networkIncoming, ...this.networkOutgoing]);
       this.networkYTicks = axisTicks(this.networkYMax);
 
-      this.containers = (data.containers || []).map((row: any) => ({
-        name: dash(row.name), image: dash(row.image), state: dash(row.state),
-        ready: row.ready == null ? '-' : row.ready ? 'Ready' : 'Not ready',
-        restarts: dash(row.restarts),
-        cpuUsage: row.cpuMillicores == null ? '-' : `${format(row.cpuMillicores)} mCores`,
-        memUsage: bytes(row.memoryBytes)
-      }));
-      this.volumeMounts = (data.volumes || []).map((row: any) => ({
-        name: dash(row.name), path: dash(row.mountPath ?? row.path), type: dash(row.type),
-        source: dash(row.source), readOnly: row.readOnly == null ? '-' : row.readOnly ? 'Yes' : 'No'
-      }));
-      this.podEvents = (data.events || []).map((row: any) => ({
-        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message)
-      }));
-      this.logs = (data.logs || []).map((row: any) => ({
-        timestamp: dash(row.timestamp), message: dash(row.message)
-      }));
+
+
+
+
       this.processes = [];
       this.logContainer = dash(this.containers[0]?.name);
     });
@@ -594,7 +624,9 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   logs: LogRow[] = [];
 
   // Containers pagination
-  containerSearch = '';
+  private _containerSearch: string = '';
+  get containerSearch(): string { return this._containerSearch; }
+  set containerSearch(v: string) { this._containerSearch = v; this._containerPage = 1; this.containerTable.load(); }
   get filteredContainers() {
     const q = this.containerSearch.trim().toLowerCase();
     if (!q) return this.containers;
@@ -607,19 +639,22 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     );
   }
   containerItemsPerPage = 10;
-  containerPage = 1;
-  get totalContainerPages(): number { return Math.max(1, Math.ceil(this.filteredContainers.length / (this.containerItemsPerPage || 10))); }
+  private _containerPage: number = 1;
+  get containerPage(): number { return this._containerPage; }
+  set containerPage(v: number) { this._containerPage = v; if (!(!!this.containerSearch.trim())) this.containerTable.load(); }
+  get totalContainerPages(): number { return Math.max(1, Math.ceil(this.containerTotal / (this.containerItemsPerPage || 10))); }
   get pagedContainers() {
+    if (!(!!this.containerSearch.trim())) return this.filteredContainers;   // already one server page
     const ps = this.containerItemsPerPage && this.containerItemsPerPage > 0 ? this.containerItemsPerPage : 10;
     return this.filteredContainers.slice((this.containerPage - 1) * ps, this.containerPage * ps);
   }
   get containerStartIndex(): number {
     const ps = this.containerItemsPerPage && this.containerItemsPerPage > 0 ? this.containerItemsPerPage : 10;
-    return this.filteredContainers.length === 0 ? 0 : (this.containerPage - 1) * ps + 1;
+    return this.containerTotal === 0 ? 0 : (this.containerPage - 1) * ps + 1;
   }
   get containerEndIndex(): number {
     const ps = this.containerItemsPerPage && this.containerItemsPerPage > 0 ? this.containerItemsPerPage : 10;
-    return Math.min(this.containerPage * ps, this.filteredContainers.length);
+    return Math.min(this.containerPage * ps, this.containerTotal);
   }
   onContainerItemsPerPageChange(): void { if (!this.containerItemsPerPage || this.containerItemsPerPage < 1) this.containerItemsPerPage = 10; this.containerPage = 1; }
   previousContainerPage(): void { if (this.containerPage > 1) this.containerPage--; }
@@ -675,7 +710,9 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Volume mounts pagination
-  vmSearch = '';
+  private _vmSearch: string = '';
+  get vmSearch(): string { return this._vmSearch; }
+  set vmSearch(v: string) { this._vmSearch = v; this._vmPage = 1; this.vmTable.load(); }
   get filteredVolumeMounts() {
     const q = this.vmSearch.trim().toLowerCase();
     if (!q) return this.volumeMounts;
@@ -687,19 +724,22 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     );
   }
   vmItemsPerPage = 10;
-  vmPage = 1;
-  get totalVmPages(): number { return Math.max(1, Math.ceil(this.filteredVolumeMounts.length / (this.vmItemsPerPage || 10))); }
+  private _vmPage: number = 1;
+  get vmPage(): number { return this._vmPage; }
+  set vmPage(v: number) { this._vmPage = v; if (!(!!this.vmSearch.trim())) this.vmTable.load(); }
+  get totalVmPages(): number { return Math.max(1, Math.ceil(this.vmTotal / (this.vmItemsPerPage || 10))); }
   get pagedVolumeMounts() {
+    if (!(!!this.vmSearch.trim())) return this.filteredVolumeMounts;   // already one server page
     const ps = this.vmItemsPerPage && this.vmItemsPerPage > 0 ? this.vmItemsPerPage : 10;
     return this.filteredVolumeMounts.slice((this.vmPage - 1) * ps, this.vmPage * ps);
   }
   get vmStartIndex(): number {
     const ps = this.vmItemsPerPage && this.vmItemsPerPage > 0 ? this.vmItemsPerPage : 10;
-    return this.filteredVolumeMounts.length === 0 ? 0 : (this.vmPage - 1) * ps + 1;
+    return this.vmTotal === 0 ? 0 : (this.vmPage - 1) * ps + 1;
   }
   get vmEndIndex(): number {
     const ps = this.vmItemsPerPage && this.vmItemsPerPage > 0 ? this.vmItemsPerPage : 10;
-    return Math.min(this.vmPage * ps, this.filteredVolumeMounts.length);
+    return Math.min(this.vmPage * ps, this.vmTotal);
   }
   onVmItemsPerPageChange(): void { if (!this.vmItemsPerPage || this.vmItemsPerPage < 1) this.vmItemsPerPage = 10; this.vmPage = 1; }
   previousVmPage(): void { if (this.vmPage > 1) this.vmPage--; }
@@ -715,7 +755,9 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Pod events pagination
-  peSearch = '';
+  private _peSearch: string = '';
+  get peSearch(): string { return this._peSearch; }
+  set peSearch(v: string) { this._peSearch = v; this._pePage = 1; this.peTable.load(); }
   get filteredPodEvents() {
     const q = this.peSearch.trim().toLowerCase();
     if (!q) return this.podEvents;
@@ -727,19 +769,22 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     );
   }
   peItemsPerPage = 10;
-  pePage = 1;
-  get totalPePages(): number { return Math.max(1, Math.ceil(this.filteredPodEvents.length / (this.peItemsPerPage || 10))); }
+  private _pePage: number = 1;
+  get pePage(): number { return this._pePage; }
+  set pePage(v: number) { this._pePage = v; if (!(!!this.peSearch.trim())) this.peTable.load(); }
+  get totalPePages(): number { return Math.max(1, Math.ceil(this.peTotal / (this.peItemsPerPage || 10))); }
   get pagedPodEvents() {
+    if (!(!!this.peSearch.trim())) return this.filteredPodEvents;   // already one server page
     const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
     return this.filteredPodEvents.slice((this.pePage - 1) * ps, this.pePage * ps);
   }
   get peStartIndex(): number {
     const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
-    return this.filteredPodEvents.length === 0 ? 0 : (this.pePage - 1) * ps + 1;
+    return this.peTotal === 0 ? 0 : (this.pePage - 1) * ps + 1;
   }
   get peEndIndex(): number {
     const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
-    return Math.min(this.pePage * ps, this.podEvents.length);
+    return Math.min(this.pePage * ps, this.peTotal);
   }
   onPeItemsPerPageChange(): void { if (!this.peItemsPerPage || this.peItemsPerPage < 1) this.peItemsPerPage = 10; this.pePage = 1; }
   previousPePage(): void { if (this.pePage > 1) this.pePage--; }
@@ -755,7 +800,9 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Logs pagination
-  logSearch = '';
+  private _logSearch: string = '';
+  get logSearch(): string { return this._logSearch; }
+  set logSearch(v: string) { this._logSearch = v; this._logPage = 1; this.logTable.load(); }
   get filteredLogs() {
     const q = this.logSearch.trim().toLowerCase();
     if (!q) return this.logs;
@@ -765,19 +812,22 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     );
   }
   logItemsPerPage = 10;
-  logPage = 1;
-  get totalLogPages(): number { return Math.max(1, Math.ceil(this.filteredLogs.length / (this.logItemsPerPage || 10))); }
+  private _logPage: number = 1;
+  get logPage(): number { return this._logPage; }
+  set logPage(v: number) { this._logPage = v; if (!(!!this.logSearch.trim())) this.logTable.load(); }
+  get totalLogPages(): number { return Math.max(1, Math.ceil(this.logTotal / (this.logItemsPerPage || 10))); }
   get pagedLogs() {
+    if (!(!!this.logSearch.trim())) return this.filteredLogs;   // already one server page
     const ps = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
     return this.filteredLogs.slice((this.logPage - 1) * ps, this.logPage * ps);
   }
   get logStartIndex(): number {
     const ps = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
-    return this.filteredLogs.length === 0 ? 0 : (this.logPage - 1) * ps + 1;
+    return this.logTotal === 0 ? 0 : (this.logPage - 1) * ps + 1;
   }
   get logEndIndex(): number {
     const ps = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
-    return Math.min(this.logPage * ps, this.filteredLogs.length);
+    return Math.min(this.logPage * ps, this.logTotal);
   }
   onLogItemsPerPageChange(): void { if (!this.logItemsPerPage || this.logItemsPerPage < 1) this.logItemsPerPage = 10; this.logPage = 1; }
   previousLogPage(): void { if (this.logPage > 1) this.logPage--; }

@@ -240,7 +240,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Workloads</h3>
-                        <p>Contains {{ filteredWorkloads.length }} workloads.</p>
+                        <p>Contains {{ wlTotal }} workloads.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -304,7 +304,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ wlStartIndex }} to {{ wlEndIndex }} of {{ filteredWorkloads.length }} workloads
+                    Showing {{ wlStartIndex }} to {{ wlEndIndex }} of {{ wlTotal }} workloads
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -336,7 +336,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Services</h3>
-                        <p>Contains {{ filteredServices.length }} services.</p>
+                        <p>Contains {{ svcTotal }} services.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -398,7 +398,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ svcStartIndex }} to {{ svcEndIndex }} of {{ filteredServices.length }} services
+                    Showing {{ svcStartIndex }} to {{ svcEndIndex }} of {{ svcTotal }} services
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -434,7 +434,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Persistent volume claims</h3>
-                        <p>Contains {{ filteredPvcs.length }} persistent volume claims.</p>
+                        <p>Contains {{ pvcTotal }} persistent volume claims.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -496,7 +496,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ pvcStartIndex }} to {{ pvcEndIndex }} of {{ filteredPvcs.length }} persistent volume claims
+                    Showing {{ pvcStartIndex }} to {{ pvcEndIndex }} of {{ pvcTotal }} persistent volume claims
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -529,7 +529,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Quotas</h3>
-                        <p>Contains {{ filteredQuotas.length }} quota objects.</p>
+                        <p>Contains {{ quotaTotal }} quota objects.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -587,7 +587,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ quotaStartIndex }} to {{ quotaEndIndex }} of {{ filteredQuotas.length }} quota objects
+                    Showing {{ quotaStartIndex }} to {{ quotaEndIndex }} of {{ quotaTotal }} quota objects
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -621,7 +621,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Events</h3>
-                        <p>Contains {{ filteredEvents.length }} events.</p>
+                        <p>Contains {{ evTotal }} events.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -679,7 +679,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
+                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ evTotal }} events
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -765,7 +765,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ filteredLogs.length }} logs
+                    Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ logTotal }} logs
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">

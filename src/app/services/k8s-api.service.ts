@@ -212,6 +212,11 @@ export class K8sApiService {
   countPod(cluster: string, namespace: string, pod: string, range: K8sTimeRange) { return this.get('count/pod', { cluster, namespace, pod, ...k8sRange(range) }); }
 
   /* ---------- tables ---------- */
+  /** One page of any /table list endpoint. page starts at 1. */
+  tablePage<T = any>(path: string, params: Record<string, string | undefined>, range: K8sTimeRange, page: number, size: number) {
+    return this.get<K8sPaginatedResponse<T>>(`table/${path}`, { ...params, ...k8sRange(range), page: String(page), size: String(size) });
+  }
+
   tableNodes(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/nodes', { cluster, ...k8sRange(range) }); }
   tableNamespaces(cluster: string, range: K8sTimeRange) { return this.get<any[]>('table/namespaces', { cluster, ...k8sRange(range) }); }
   tableNamespacesPage(cluster: string, range: K8sTimeRange, page: number, size: number) {

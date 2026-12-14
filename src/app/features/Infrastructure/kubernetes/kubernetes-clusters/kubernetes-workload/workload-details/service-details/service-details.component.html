@@ -416,7 +416,7 @@
             <div class="section-header simple" style="display: flex; justify-content: space-between; align-items: center;">
                 <div>
                     <h2>Events</h2>
-                    <div class="section-subtitle">Contains {{ filteredEvents.length }} events.</div>
+                    <div class="section-subtitle">Contains {{ evTotal }} events.</div>
                 </div>
                 <div class="k8s-table-search">
                     <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
@@ -449,7 +449,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
+                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ evTotal }} events
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -502,7 +502,7 @@
             </div>
             <div class="mrum-pagination-container" *ngIf="logs.length">
                 <div class="mrum-showing-text">
-                    Showing {{ logsStartIndex }} to {{ logsEndIndex }} of {{ logs.length }} logs
+                    Showing {{ logsStartIndex }} to {{ logsEndIndex }} of {{ logTable.total }} logs
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">

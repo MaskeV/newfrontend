@@ -1,3 +1,4 @@
+import { PagedTable } from '../../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -112,6 +113,15 @@ function buildChart(title: string, tint: string, unit: string, emptyText: string
   styleUrls: ['./service-details.component.css']
 })
 export class ServiceDetailsComponent implements OnInit, OnDestroy {
+  private evTable = new PagedTable(
+    () => !!this.evSearch.trim(),
+    () => this.api.tableServiceEvents(this.cluster, this.namespace, this.serviceName, this.requestRange),
+    () => this.api.tablePage('serviceEvents', { cluster: this.cluster, namespace: this.namespace, service: this.serviceName }, this.requestRange, this.evPage, this.evSize),
+    rows => this.events = asRows(rows).map(r => ({
+      timestamp: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
+    })));
+  private get evSize(): number { return this.evItemsPerPage > 0 ? this.evItemsPerPage : 10; }
+  get evTotal(): number { return (!!this.evSearch.trim()) ? this.filteredEvents.length : this.evTable.total; }
   breadcrumbs: string[] = [];
   cluster = '';
   timeRange = 'Last 30 minutes';
@@ -144,7 +154,9 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
   logsLoading = false;
   logsError = false;
   logsItemsPerPage = 10;
-  logsPage = 1;
+  private _logsPage = 1;
+  get logsPage(): number { return this._logsPage; }
+  set logsPage(v: number) { this._logsPage = v; if (this.logsRequested || this.logsLoading) this.logTable.load(); }
 
   private loadId = 0;
 
@@ -194,10 +206,10 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     const range = this.requestRange;
     this.loading = true;
     this.runLogQuery();
+    this._evPage = 1; this.evTable.load();
     forkJoin({
       details: this.api.tableServiceDetails(cluster, namespace, serviceName, range),
       services: this.api.tableServices(cluster, namespace, range),
-      events: this.api.tableServiceEvents(cluster, namespace, serviceName, range),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
@@ -258,9 +270,7 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
         ports: textOf(r['ports']),
       }));
 
-    this.events = asRows(data.events).map(r => ({
-      timestamp: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
-    }));
+
     this.portPage = this.epPage = this.spPage = this.rsPage = this.evPage = 1;
     this.buildCharts(detail, podCharts);
   }
@@ -336,38 +346,35 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     const id = this.loadId;
     this.logsLoading = true;
     this.logsError = false;
-    this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, this.requestRange, 100).subscribe(rows => {
-      if (id !== this.loadId) return;
-      this.logsLoading = false;
-      this.logsRequested = true;
-      this.logs = asRows(rows).map(r => ({ timestamp: formatDateTime(r['timestamp']), message: textOf(r['message']) }));
-      this.logsPage = 1;
-    }, () => {
-      if (id !== this.loadId) return;
-      this.logsLoading = false;
-      this.logsRequested = true;
-      this.logsError = true;
-      this.logs = [];
-    });
+    this.logsPage = 1;   // the setter loads page 1
   }
 
+  logTable = new PagedTable(
+    () => false,
+    () => this.api.tableServiceLogs(this.cluster, this.namespace, this.serviceName, this.requestRange, 100),
+    () => this.api.tablePage('serviceLogs', { cluster: this.cluster, namespace: this.namespace, service: this.serviceName }, this.requestRange, this.logsPage, this.logsItemsPerPage || 10),
+    rows => {
+      this.logsLoading = false;
+      this.logsRequested = true;
+      this.logs = rows.map(r => ({ timestamp: formatDateTime(r['timestamp']), message: textOf(r['message']) }));
+    });
+
   get logsTotalPages(): number {
-    return Math.max(1, Math.ceil(this.logs.length / (this.logsItemsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.logTable.total / (this.logsItemsPerPage || 10)));
   }
 
   get pagedLogs(): { timestamp: string; message: string }[] {
-    const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
-    return this.logs.slice((this.logsPage - 1) * pageSize, this.logsPage * pageSize);
+    return this.logs;
   }
 
   get logsStartIndex(): number {
     const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
-    return this.logs.length === 0 ? 0 : (this.logsPage - 1) * pageSize + 1;
+    return this.logTable.total === 0 ? 0 : (this.logsPage - 1) * pageSize + 1;
   }
 
   get logsEndIndex(): number {
     const pageSize = this.logsItemsPerPage && this.logsItemsPerPage > 0 ? this.logsItemsPerPage : 10;
-    return Math.min(this.logsPage * pageSize, this.logs.length);
+    return Math.min(this.logsPage * pageSize, this.logTable.total);
   }
 
   onLogsItemsPerPageChange(): void {
@@ -614,7 +621,9 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Events pagination
-  evSearch = '';
+  private _evSearch: string = '';
+  get evSearch(): string { return this._evSearch; }
+  set evSearch(v: string) { this._evSearch = v; this._evPage = 1; this.evTable.load(); }
   get filteredEvents() {
     const q = this.evSearch.trim().toLowerCase();
     if (!q) return this.events;
@@ -626,19 +635,22 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     );
   }
   evItemsPerPage = 10;
-  evPage = 1;
-  get evTotalPages(): number { return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10))); }
+  private _evPage: number = 1;
+  get evPage(): number { return this._evPage; }
+  set evPage(v: number) { this._evPage = v; if (!(!!this.evSearch.trim())) this.evTable.load(); }
+  get evTotalPages(): number { return Math.max(1, Math.ceil(this.evTotal / (this.evItemsPerPage || 10))); }
   get pagedEvents() {
+    if (!(!!this.evSearch.trim())) return this.filteredEvents;   // already one server page
     const ps = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
     return this.filteredEvents.slice((this.evPage - 1) * ps, this.evPage * ps);
   }
   get evStartIndex(): number {
     const ps = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * ps + 1;
+    return this.evTotal === 0 ? 0 : (this.evPage - 1) * ps + 1;
   }
   get evEndIndex(): number {
     const ps = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * ps, this.filteredEvents.length);
+    return Math.min(this.evPage * ps, this.evTotal);
   }
   onEvItemsPerPageChange(): void { if (!this.evItemsPerPage || this.evItemsPerPage < 1) this.evItemsPerPage = 10; this.evPage = 1; }
   previousEvPage(): void { if (this.evPage > 1) this.evPage--; }

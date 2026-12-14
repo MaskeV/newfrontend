@@ -434,7 +434,7 @@
                     style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
                         <h3>Containers</h3>
-                        <p class="section-subtitle">Contains {{ filteredContainers.length }} containers.</p>
+                        <p class="section-subtitle">Contains {{ containerTotal }} containers.</p>
                     </div>
                     <div class="k8s-table-search">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
@@ -469,7 +469,7 @@
                                 <td>{{ c.cpuUsage }}</td>
                                 <td>{{ c.memUsage }}</td>
                             </tr>
-                            <tr *ngIf="filteredContainers.length === 0">
+                            <tr *ngIf="containerTotal === 0">
                                 <td colspan="7" class="empty-state">No container data available.</td>
                             </tr>
                         </tbody>
@@ -478,7 +478,7 @@
 
                 <div class="mrum-pagination-container">
                     <div class="mrum-showing-text">
-                        Showing {{ containerStartIndex }} to {{ containerEndIndex }} of {{ filteredContainers.length }}
+                        Showing {{ containerStartIndex }} to {{ containerEndIndex }} of {{ containerTotal }}
                         containers
                     </div>
                     <div class="mrum-pagination-controls">
@@ -587,7 +587,7 @@
                     style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
                         <h3>Volume mounts</h3>
-                        <p class="section-subtitle">Contains {{ filteredVolumeMounts.length }} Volume mounts.</p>
+                        <p class="section-subtitle">Contains {{ vmTotal }} Volume mounts.</p>
                     </div>
                     <div class="k8s-table-search">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
@@ -618,7 +618,7 @@
                                 <td>{{ v.source }}</td>
                                 <td>{{ v.readOnly }}</td>
                             </tr>
-                            <tr *ngIf="filteredVolumeMounts.length === 0">
+                            <tr *ngIf="vmTotal === 0">
                                 <td colspan="5" class="empty-state">No volume data available.</td>
                             </tr>
                         </tbody>
@@ -627,7 +627,7 @@
 
                 <div class="mrum-pagination-container">
                     <div class="mrum-showing-text">
-                        Showing {{ vmStartIndex }} to {{ vmEndIndex }} of {{ filteredVolumeMounts.length }} volume
+                        Showing {{ vmStartIndex }} to {{ vmEndIndex }} of {{ vmTotal }} volume
                         mounts
                     </div>
                     <div class="mrum-pagination-controls">
@@ -658,7 +658,7 @@
                     style="display: flex; justify-content: space-between; align-items: center;">
                     <div>
                         <h3>Pod events</h3>
-                        <p class="section-subtitle">Contains {{ filteredPodEvents.length }} events.</p>
+                        <p class="section-subtitle">Contains {{ peTotal }} events.</p>
                     </div>
                     <div class="k8s-table-search">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
@@ -687,7 +687,7 @@
                                 <td>{{ e.reason }}</td>
                                 <td class="muted truncate">{{ e.message }}</td>
                             </tr>
-                            <tr *ngIf="filteredPodEvents.length === 0">
+                            <tr *ngIf="peTotal === 0">
                                 <td colspan="4" class="empty-state">No event data available for this pod.</td>
                             </tr>
                         </tbody>
@@ -696,7 +696,7 @@
 
                 <div class="mrum-pagination-container">
                     <div class="mrum-showing-text">
-                        Showing {{ peStartIndex }} to {{ peEndIndex }} of {{ filteredPodEvents.length }} events
+                        Showing {{ peStartIndex }} to {{ peEndIndex }} of {{ peTotal }} events
                     </div>
                     <div class="mrum-pagination-controls">
                         <div class="mrum-per-page">
@@ -761,7 +761,7 @@
                                 <td class="muted">{{ l.timestamp }}</td>
                                 <td class="muted">{{ l.message }}</td>
                             </tr>
-                            <tr *ngIf="filteredLogs.length === 0">
+                            <tr *ngIf="logTotal === 0">
                                 <td colspan="2" class="empty-state">No log data available.</td>
                             </tr>
                         </tbody>
@@ -770,7 +770,7 @@
 
                 <div class="mrum-pagination-container">
                     <div class="mrum-showing-text">
-                        Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ filteredLogs.length }} logs
+                        Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ logTotal }} logs
                     </div>
                     <div class="mrum-pagination-controls">
                         <div class="mrum-per-page">

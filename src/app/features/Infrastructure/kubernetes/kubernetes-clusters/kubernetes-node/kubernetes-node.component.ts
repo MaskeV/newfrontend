@@ -98,6 +98,19 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
 
   currentPage = 1;
   itemsPerPage = 10;
+  private serverTotalRows = 0;
+  private serverTotalPages = 1;
+  private tableRequest?: Subscription;
+
+  /** The API has no search/status params, so filtering needs the full list. */
+  private get isFiltering(): boolean { return this.statusFilter !== 'All' || !!this.searchTerm?.trim(); }
+  private get pageSize(): number { return this.itemsPerPage > 0 ? Math.min(this.itemsPerPage, 500) : 10; }
+  get totalRows(): number { return this.isFiltering ? this.filteredNodes.length : this.serverTotalRows; }
+
+  onFilterChange(): void {
+    this.currentPage = 1;
+    this.loadTable();
+  }
 
   statusFilter = 'All';
   statusMenuOpen = false;
@@ -112,7 +125,7 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   setStatusFilter(status: string): void {
     this.statusFilter = status;
     this.statusMenuOpen = false;
-    this.currentPage = 1;
+    this.onFilterChange();
   }
 
   toggleExportMenu(): void {
@@ -121,7 +134,12 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
 
   exportNodes(format: 'xlsx' | 'csv'): void {
     this.exportMenuOpen = false;
-    const fullDataset = this.filteredNodes;
+    this.api.tableNodes(this.selectedCluster, this.requestRange).subscribe(rows => {
+      if (rows) this.writeExport(format, this.filterNodes(this.toNodes(rows)));
+    });
+  }
+
+  private writeExport(format: 'xlsx' | 'csv', fullDataset: KubernetesNode[]): void {
     const columns: ExportColumn<KubernetesNode>[] = [
       { header: 'Node Name', field: 'name' },
       { header: 'Status', field: 'status' },
@@ -155,7 +173,11 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   }
 
   get filteredNodes(): KubernetesNode[] {
-    return this.nodes.filter(n => {
+    return this.filterNodes(this.nodes);
+  }
+
+  private filterNodes(nodes: KubernetesNode[]): KubernetesNode[] {
+    return nodes.filter(n => {
       const matchesStatus = this.statusFilter === 'All' || n.status === this.statusFilter;
       if (!this.searchTerm?.trim()) {
         return matchesStatus;
@@ -172,47 +194,44 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   }
 
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredNodes.length / (this.itemsPerPage || 10)));
+    return this.isFiltering ? Math.max(1, Math.ceil(this.filteredNodes.length / this.pageSize)) : this.serverTotalPages;
   }
 
   get pagedNodes(): KubernetesNode[] {
-    const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
-    const start = (this.currentPage - 1) * pageSize;
-    return this.filteredNodes.slice(start, start + pageSize);
+    if (!this.isFiltering) return this.nodes;   // already one page
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filteredNodes.slice(start, start + this.pageSize);
   }
 
   get startIndex(): number {
-    const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
-    return this.filteredNodes.length === 0 ? 0 : (this.currentPage - 1) * pageSize + 1;
+    return this.totalRows === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
   }
 
   get endIndex(): number {
-    const pageSize = this.itemsPerPage && this.itemsPerPage > 0 ? this.itemsPerPage : 10;
-    return Math.min(this.currentPage * pageSize, this.filteredNodes.length);
+    return Math.min(this.currentPage * this.pageSize, this.totalRows);
   }
 
   onItemsPerPageChange(): void {
-    if (this.itemsPerPage === null || this.itemsPerPage === undefined || this.itemsPerPage < 1) {
-      this.itemsPerPage = 10;
-    }
-    this.currentPage = 1;
+    if (!this.itemsPerPage || this.itemsPerPage < 1) this.itemsPerPage = 10;
+    this.onFilterChange();
   }
 
   previousPage(): void {
     if (this.currentPage > 1) {
-      this.currentPage--;
+      this.goToPage(this.currentPage - 1);
     }
   }
 
   nextPage(): void {
     if (this.currentPage < this.totalPages) {
-      this.currentPage++;
+      this.goToPage(this.currentPage + 1);
     }
   }
 
   goToPage(page: any): void {
     if (page !== '...') {
       this.currentPage = page;
+      if (!this.isFiltering) this.loadTable();
     }
   }
 
@@ -419,17 +438,16 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   /** Loads the summary cards and the nodes table of the selected cluster. */
   load(): void {
     if (!this.selectedCluster) return;
-    this.loading = true;
     this.loadError = false;
+    this.currentPage = 1;
+    this.loadTable();
     this.cpuRequestsCount = this.memRequestsCount = null;
     this.chartLoaded = false;
     this.api.chartNodes(this.selectedCluster, this.requestRange).subscribe(chart => this.applyResourceChart(chart));
     forkJoin({
       c: this.api.countNodes(this.selectedCluster, this.requestRange),
-      workloads: this.api.countWorkloads(this.selectedCluster, this.requestRange),
-      rows: this.api.tableNodes(this.selectedCluster, this.requestRange)
-    }).subscribe(({ c, workloads, rows }) => {
-      this.applyRows(rows);
+      workloads: this.api.countWorkloads(this.selectedCluster, this.requestRange)
+    }).subscribe(({ c, workloads }) => {
       if (!c) { this.loadError = true; return; }
       this.totalNodes = num(c.totalNodes);
       this.healthyNodes = num(c.healthyNodes);
@@ -470,32 +488,42 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
       this.cpuRequestsPctVal ??= this.cpuRequestsCount;
       this.memRequestsPctVal ??= this.memRequestsCount;
       this.drawResourceChart();
-      // Node cards follow the table rows; "used" pods are the pods placed on nodes (the table's Pods column).
-      if (this.nodes.length) {
-        this.totalNodes = this.nodes.length;
-        this.healthyNodes = this.nodes.filter(n => n.status === 'Ready').length;
-        this.nodesWithIssues = this.totalNodes - this.healthyNodes;
-        this.healthyNodesPct = percentOf(this.healthyNodes, this.totalNodes);
-        this.nodesWithIssuesPct = percentOf(this.nodesWithIssues, this.totalNodes);
-      }
-      this.podsUsed = this.nodes.length ? this.nodes.reduce((sum, n) => sum + n.podsUsed, 0) : num(c.podsUsed);
-      this.podCapacityUtilizedPct = this.podsPct = percentOf(this.podsUsed, this.podCapacity);
+      this.podsUsed = num(c.podsUsed);
     });
   }
 
-  private applyRows(rows: any[] | null): void {
+  private loadTable(): void {
+    if (!this.selectedCluster) return;
+    this.tableRequest?.unsubscribe();   // drop a slower, older page
+    this.loading = true;
+    const done = (rows: any[] | null) => {
       this.loading = false;
-      if (!rows) { this.loadError = true; this.nodes = []; return; }
-      this.nodes = rows.map(r => ({
-        ...r,
-        role: r.role ?? '-',
-        version: r.version ?? '-',
-        condition: r.condition ?? '-',
-        podsUsed: num(r.podsUsed), podsTotal: num(r.podsTotal),
-        cpuUsage: num(r.cpuUsage), memoryUsage: num(r.memoryUsage),
-        cpuRequests: num(r.cpuRequests), memoryRequests: num(r.memoryRequests)
-      }));
-      this.currentPage = 1;
+      this.loadError ||= !rows;
+      this.nodes = this.toNodes(rows ?? []);
+    };
+    if (this.isFiltering) {
+      this.tableRequest = this.api.tableNodes(this.selectedCluster, this.requestRange).subscribe(done);
+      return;
+    }
+    this.tableRequest = this.api
+      .tablePage('nodes', { cluster: this.selectedCluster }, this.requestRange, this.currentPage, this.pageSize)
+      .subscribe(res => {
+        this.serverTotalRows = res?.totalRows ?? 0;
+        this.serverTotalPages = Math.max(1, res?.totalPages ?? 1);
+        done(res?.rows ?? null);
+      });
+  }
+
+  private toNodes(rows: any[]): KubernetesNode[] {
+    return rows.map(r => ({
+      ...r,
+      role: r.role ?? '-',
+      version: r.version ?? '-',
+      condition: r.condition ?? '-',
+      podsUsed: num(r.podsUsed), podsTotal: num(r.podsTotal),
+      cpuUsage: num(r.cpuUsage), memoryUsage: num(r.memoryUsage),
+      cpuRequests: num(r.cpuRequests), memoryRequests: num(r.memoryRequests)
+    }));
   }
 
   healthCount(label: string): number {

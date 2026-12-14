@@ -1,3 +1,4 @@
+import { PagedTable } from '../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -157,6 +158,68 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
   styleUrls: ['./namespace-details.component.css'],
 })
 export class NamespaceDetailsComponent implements OnInit, OnDestroy {
+  private wlTable = new PagedTable(
+    () => !!this.wlSearch.trim(),
+    () => this.api.tableWorkloads(this.ns.cluster, this.requestRange, this.ns.name),
+    () => this.api.tablePage('workloads', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.wlPage, this.wlSize),
+    rows => this.workloads = asRows(rows).map(r => {
+      const status = textOf(r['status']);
+      return {
+        name: textOf(r['name']), type: textOf(r['type']), pods: textOf(pick(r, 'readyText', 'pods')),
+        cpu: numberOf(r['cpuMillicores']) === null ? '-' : millicores(r['cpuMillicores'] as number),
+        mem: formatBytes(r['memoryBytes']), age: textOf(r['age']), status,
+        ok: ['Running', 'Healthy', 'Completed', 'Ready'].includes(status),
+      };
+    }));
+  private get wlSize(): number { return this.wlItemsPerPage > 0 ? this.wlItemsPerPage : 10; }
+  get wlTotal(): number { return (!!this.wlSearch.trim()) ? this.filteredWorkloads.length : this.wlTable.total; }
+  private svcTable = new PagedTable(
+    () => !!this.svcSearch.trim(),
+    () => this.api.tableServices(this.ns.cluster, this.ns.name, this.requestRange),
+    () => this.api.tablePage('services', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.svcPage, this.svcSize),
+    rows => this.services = asRows(rows).map(r => ({
+      name: textOf(pick(r, 'name', 'service')), type: textOf(r['type']), clusterIp: textOf(pick(r, 'clusterIp', 'clusterIP')),
+      externalIp: textOf(pick(r, 'externalIp', 'externalIP')), ports: textOf(r['ports']), age: textOf(r['age']),
+    })));
+  private get svcSize(): number { return this.svcItemsPerPage > 0 ? this.svcItemsPerPage : 10; }
+  get svcTotal(): number { return (!!this.svcSearch.trim()) ? this.filteredServices.length : this.svcTable.total; }
+  private pvcTable = new PagedTable(
+    () => !!this.pvcSearch.trim(),
+    () => this.api.tablePvcs(this.ns.cluster, this.ns.name, this.requestRange),
+    () => this.api.tablePage('pvcs', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.pvcPage, this.pvcSize),
+    rows => this.pvcs = asRows(rows).map(r => ({
+      name: textOf(r['name']), status: textOf(pick(r, 'status', 'phase')),
+      capacity: formatBytes(pick(r, 'capacityBytes', 'capacity')), used: formatBytes(pick(r, 'usedBytes', 'used')),
+      storageClass: textOf(pick(r, 'storageClass', 'storageClassName')), age: textOf(r['age']),
+    })));
+  private get pvcSize(): number { return this.pvcItemsPerPage > 0 ? this.pvcItemsPerPage : 10; }
+  get pvcTotal(): number { return (!!this.pvcSearch.trim()) ? this.filteredPvcs.length : this.pvcTable.total; }
+  private quotaTable = new PagedTable(
+    () => !!this.quotaSearch.trim(),
+    () => this.api.tableQuotas(this.ns.cluster, this.ns.name, this.requestRange),
+    () => this.api.tablePage('quotas', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.quotaPage, this.quotaSize),
+    rows => this.quotas = asRows(rows).map(r => ({
+      name: textOf(r['name']), type: textOf(pick(r, 'type', 'resource')),
+      used: textOf(r['used']), hard: textOf(pick(r, 'hard', 'limit')),
+    })));
+  private get quotaSize(): number { return this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10; }
+  get quotaTotal(): number { return (!!this.quotaSearch.trim()) ? this.filteredQuotas.length : this.quotaTable.total; }
+  private evTable = new PagedTable(
+    () => !!this.evSearch.trim(),
+    () => this.api.tableNamespaceEvents(this.ns.cluster, this.ns.name, this.requestRange),
+    () => this.api.tablePage('namespaceEvents', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.evPage, this.evSize),
+    rows => this.events = asRows(rows).map(r => ({
+      time: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
+    })));
+  private get evSize(): number { return this.evItemsPerPage > 0 ? this.evItemsPerPage : 10; }
+  get evTotal(): number { return (!!this.evSearch.trim()) ? this.filteredEvents.length : this.evTable.total; }
+  private logTable = new PagedTable(
+    () => !!this.logSearch.trim(),
+    () => this.api.tableLogs(this.ns.cluster, this.ns.name, undefined, this.requestRange),
+    () => this.api.tablePage('logs', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.logPage, this.logSize),
+    rows => this.logs = asRows(rows).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']) })));
+  private get logSize(): number { return this.logItemsPerPage > 0 ? this.logItemsPerPage : 10; }
+  get logTotal(): number { return (!!this.logSearch.trim()) ? this.filteredLogs.length : this.logTable.total; }
   gridLines = [0, 33.33, 66.66, 100];
 
   crumbs = ['Kubernetes', 'aks-live', 'Namespaces'];
@@ -197,15 +260,21 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   /* ---------- tables ---------- */
   wlItemsPerPage = 5;
-  wlPage = 1;
+  private _wlPage: number = 1;
+  get wlPage(): number { return this._wlPage; }
+  set wlPage(v: number) { this._wlPage = v; if (!(!!this.wlSearch.trim())) this.wlTable.load(); }
   workloads: { name: string; type: string; pods: string; cpu: string; mem: string; age: string; status: string; ok: boolean }[] = [];
 
   svcItemsPerPage = 5;
-  svcPage = 1;
+  private _svcPage: number = 1;
+  get svcPage(): number { return this._svcPage; }
+  set svcPage(v: number) { this._svcPage = v; if (!(!!this.svcSearch.trim())) this.svcTable.load(); }
   services: { name: string; type: string; clusterIp: string; externalIp: string; ports: string; age: string }[] = [];
 
   // Workloads pagination
-  wlSearch = '';
+  private _wlSearch: string = '';
+  get wlSearch(): string { return this._wlSearch; }
+  set wlSearch(v: string) { this._wlSearch = v; this._wlPage = 1; this.wlTable.load(); }
   get filteredWorkloads() {
     const q = this.wlSearch.trim().toLowerCase();
     if (!q) return this.workloads;
@@ -213,10 +282,11 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   get wlTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredWorkloads.length / (this.wlItemsPerPage || 5)));
+    return Math.max(1, Math.ceil(this.wlTotal / (this.wlItemsPerPage || 5)));
   }
 
   get pagedWorkloads() {
+    if (!(!!this.wlSearch.trim())) return this.filteredWorkloads;   // already one server page
     const pageSize = this.wlItemsPerPage && this.wlItemsPerPage > 0 ? this.wlItemsPerPage : 5;
     const start = (this.wlPage - 1) * pageSize;
     return this.filteredWorkloads.slice(start, start + pageSize);
@@ -224,12 +294,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get wlStartIndex(): number {
     const pageSize = this.wlItemsPerPage && this.wlItemsPerPage > 0 ? this.wlItemsPerPage : 5;
-    return this.filteredWorkloads.length === 0 ? 0 : (this.wlPage - 1) * pageSize + 1;
+    return this.wlTotal === 0 ? 0 : (this.wlPage - 1) * pageSize + 1;
   }
 
   get wlEndIndex(): number {
     const pageSize = this.wlItemsPerPage && this.wlItemsPerPage > 0 ? this.wlItemsPerPage : 5;
-    return Math.min(this.wlPage * pageSize, this.filteredWorkloads.length);
+    return Math.min(this.wlPage * pageSize, this.wlTotal);
   }
 
   onWlItemsPerPageChange(): void {
@@ -275,7 +345,9 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Services pagination
-  svcSearch = '';
+  private _svcSearch: string = '';
+  get svcSearch(): string { return this._svcSearch; }
+  set svcSearch(v: string) { this._svcSearch = v; this._svcPage = 1; this.svcTable.load(); }
   get filteredServices() {
     const q = this.svcSearch.trim().toLowerCase();
     if (!q) return this.services;
@@ -283,10 +355,11 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   get svcTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredServices.length / (this.svcItemsPerPage || 5)));
+    return Math.max(1, Math.ceil(this.svcTotal / (this.svcItemsPerPage || 5)));
   }
 
   get pagedServices() {
+    if (!(!!this.svcSearch.trim())) return this.filteredServices;   // already one server page
     const pageSize = this.svcItemsPerPage && this.svcItemsPerPage > 0 ? this.svcItemsPerPage : 5;
     const start = (this.svcPage - 1) * pageSize;
     return this.filteredServices.slice(start, start + pageSize);
@@ -294,12 +367,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get svcStartIndex(): number {
     const pageSize = this.svcItemsPerPage && this.svcItemsPerPage > 0 ? this.svcItemsPerPage : 5;
-    return this.filteredServices.length === 0 ? 0 : (this.svcPage - 1) * pageSize + 1;
+    return this.svcTotal === 0 ? 0 : (this.svcPage - 1) * pageSize + 1;
   }
 
   get svcEndIndex(): number {
     const pageSize = this.svcItemsPerPage && this.svcItemsPerPage > 0 ? this.svcItemsPerPage : 5;
-    return Math.min(this.svcPage * pageSize, this.filteredServices.length);
+    return Math.min(this.svcPage * pageSize, this.svcTotal);
   }
 
   onSvcItemsPerPageChange(): void {
@@ -345,20 +418,25 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Events pagination
-  evSearch = '';
+  private _evSearch: string = '';
+  get evSearch(): string { return this._evSearch; }
+  set evSearch(v: string) { this._evSearch = v; this._evPage = 1; this.evTable.load(); }
   get filteredEvents() {
     const q = this.evSearch.trim().toLowerCase();
     if (!q) return this.events;
     return this.events.filter(e => e.time.toLowerCase().includes(q) || e.type.toLowerCase().includes(q) || e.reason.toLowerCase().includes(q) || e.message.toLowerCase().includes(q));
   }
   evItemsPerPage = 10;
-  evPage = 1;
+  private _evPage: number = 1;
+  get evPage(): number { return this._evPage; }
+  set evPage(v: number) { this._evPage = v; if (!(!!this.evSearch.trim())) this.evTable.load(); }
 
   get evTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.evTotal / (this.evItemsPerPage || 10)));
   }
 
   get pagedEvents() {
+    if (!(!!this.evSearch.trim())) return this.filteredEvents;   // already one server page
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
     const start = (this.evPage - 1) * pageSize;
     return this.filteredEvents.slice(start, start + pageSize);
@@ -366,12 +444,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get evStartIndex(): number {
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
+    return this.evTotal === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
   }
 
   get evEndIndex(): number {
     const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.filteredEvents.length);
+    return Math.min(this.evPage * pageSize, this.evTotal);
   }
 
   onEvItemsPerPageChange(): void {
@@ -422,20 +500,25 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   logs: { time: string; msg: string }[] = [];
 
   // PVCs pagination
-  pvcSearch = '';
+  private _pvcSearch: string = '';
+  get pvcSearch(): string { return this._pvcSearch; }
+  set pvcSearch(v: string) { this._pvcSearch = v; this._pvcPage = 1; this.pvcTable.load(); }
   get filteredPvcs() {
     const q = this.pvcSearch.trim().toLowerCase();
     if (!q) return this.pvcs;
     return this.pvcs.filter(p => p.name.toLowerCase().includes(q) || p.status.toLowerCase().includes(q) || p.capacity.toLowerCase().includes(q) || p.storageClass.toLowerCase().includes(q));
   }
   pvcItemsPerPage = 10;
-  pvcPage = 1;
+  private _pvcPage: number = 1;
+  get pvcPage(): number { return this._pvcPage; }
+  set pvcPage(v: number) { this._pvcPage = v; if (!(!!this.pvcSearch.trim())) this.pvcTable.load(); }
 
   get pvcTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredPvcs.length / (this.pvcItemsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.pvcTotal / (this.pvcItemsPerPage || 10)));
   }
 
   get pagedPvcs() {
+    if (!(!!this.pvcSearch.trim())) return this.filteredPvcs;   // already one server page
     const pageSize = this.pvcItemsPerPage && this.pvcItemsPerPage > 0 ? this.pvcItemsPerPage : 10;
     const start = (this.pvcPage - 1) * pageSize;
     return this.filteredPvcs.slice(start, start + pageSize);
@@ -443,12 +526,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get pvcStartIndex(): number {
     const pageSize = this.pvcItemsPerPage && this.pvcItemsPerPage > 0 ? this.pvcItemsPerPage : 10;
-    return this.filteredPvcs.length === 0 ? 0 : (this.pvcPage - 1) * pageSize + 1;
+    return this.pvcTotal === 0 ? 0 : (this.pvcPage - 1) * pageSize + 1;
   }
 
   get pvcEndIndex(): number {
     const pageSize = this.pvcItemsPerPage && this.pvcItemsPerPage > 0 ? this.pvcItemsPerPage : 10;
-    return Math.min(this.pvcPage * pageSize, this.filteredPvcs.length);
+    return Math.min(this.pvcPage * pageSize, this.pvcTotal);
   }
 
   onPvcItemsPerPageChange(): void {
@@ -494,20 +577,25 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Quotas pagination
-  quotaSearch = '';
+  private _quotaSearch: string = '';
+  get quotaSearch(): string { return this._quotaSearch; }
+  set quotaSearch(v: string) { this._quotaSearch = v; this._quotaPage = 1; this.quotaTable.load(); }
   get filteredQuotas() {
     const q = this.quotaSearch.trim().toLowerCase();
     if (!q) return this.quotas;
     return this.quotas.filter(qObj => qObj.name.toLowerCase().includes(q) || qObj.type.toLowerCase().includes(q));
   }
   quotaItemsPerPage = 10;
-  quotaPage = 1;
+  private _quotaPage: number = 1;
+  get quotaPage(): number { return this._quotaPage; }
+  set quotaPage(v: number) { this._quotaPage = v; if (!(!!this.quotaSearch.trim())) this.quotaTable.load(); }
 
   get quotaTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredQuotas.length / (this.quotaItemsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.quotaTotal / (this.quotaItemsPerPage || 10)));
   }
 
   get pagedQuotas() {
+    if (!(!!this.quotaSearch.trim())) return this.filteredQuotas;   // already one server page
     const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
     const start = (this.quotaPage - 1) * pageSize;
     return this.filteredQuotas.slice(start, start + pageSize);
@@ -515,12 +603,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get quotaStartIndex(): number {
     const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
-    return this.filteredQuotas.length === 0 ? 0 : (this.quotaPage - 1) * pageSize + 1;
+    return this.quotaTotal === 0 ? 0 : (this.quotaPage - 1) * pageSize + 1;
   }
 
   get quotaEndIndex(): number {
     const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
-    return Math.min(this.quotaPage * pageSize, this.filteredQuotas.length);
+    return Math.min(this.quotaPage * pageSize, this.quotaTotal);
   }
 
   onQuotaItemsPerPageChange(): void {
@@ -566,20 +654,25 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   // Logs pagination
-  logSearch = '';
+  private _logSearch: string = '';
+  get logSearch(): string { return this._logSearch; }
+  set logSearch(v: string) { this._logSearch = v; this._logPage = 1; this.logTable.load(); }
   get filteredLogs() {
     const q = this.logSearch.trim().toLowerCase();
     if (!q) return this.logs;
     return this.logs.filter(l => l.time.toLowerCase().includes(q) || l.msg.toLowerCase().includes(q));
   }
   logItemsPerPage = 10;
-  logPage = 1;
+  private _logPage: number = 1;
+  get logPage(): number { return this._logPage; }
+  set logPage(v: number) { this._logPage = v; if (!(!!this.logSearch.trim())) this.logTable.load(); }
 
   get logTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredLogs.length / (this.logItemsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.logTotal / (this.logItemsPerPage || 10)));
   }
 
   get pagedLogs() {
+    if (!(!!this.logSearch.trim())) return this.filteredLogs;   // already one server page
     const pageSize = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
     const start = (this.logPage - 1) * pageSize;
     return this.filteredLogs.slice(start, start + pageSize);
@@ -587,12 +680,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   get logStartIndex(): number {
     const pageSize = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
-    return this.filteredLogs.length === 0 ? 0 : (this.logPage - 1) * pageSize + 1;
+    return this.logTotal === 0 ? 0 : (this.logPage - 1) * pageSize + 1;
   }
 
   get logEndIndex(): number {
     const pageSize = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
-    return Math.min(this.logPage * pageSize, this.filteredLogs.length);
+    return Math.min(this.logPage * pageSize, this.logTotal);
   }
 
   onLogItemsPerPageChange(): void {
@@ -688,6 +781,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   exportWorkloads(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.wlTable.withAll(() => {
     const data = this.filteredWorkloads;
     const columns: ExportColumn<any>[] = [
       { header: 'Workload Name', field: 'name' },
@@ -704,10 +798,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   exportServices(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.svcTable.withAll(() => {
     const data = this.filteredServices;
     const columns: ExportColumn<any>[] = [
       { header: 'Service Name', field: 'name' },
@@ -723,10 +819,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   exportPvcs(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.pvcTable.withAll(() => {
     const data = this.filteredPvcs;
     const columns: ExportColumn<any>[] = [
       { header: 'PVC Name', field: 'name' },
@@ -742,10 +840,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   exportQuotas(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.quotaTable.withAll(() => {
     const data = this.filteredQuotas;
     const columns: ExportColumn<any>[] = [
       { header: 'Quota Name', field: 'name' },
@@ -759,10 +859,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   exportEvents(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.evTable.withAll(() => {
     const data = this.filteredEvents;
     const columns: ExportColumn<any>[] = [
       { header: 'Timestamp', field: 'time' },
@@ -776,10 +878,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   exportLogs(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
+    this.logTable.withAll(() => {
     const data = this.filteredLogs;
     const columns: ExportColumn<any>[] = [
       { header: 'Timestamp', field: 'time' },
@@ -791,6 +895,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     } else {
       this.exportService.exportToCsv(data, columns, filename);
     }
+    });
   }
 
   ngOnInit(): void {
@@ -827,6 +932,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     const range = this.requestRange;
     this.loading = true;
     this.apply({});
+    this._wlPage = 1; this.wlTable.load();
+    this._svcPage = 1; this.svcTable.load();
+    this._pvcPage = 1; this.pvcTable.load();
+    this._quotaPage = 1; this.quotaTable.load();
+    this._evPage = 1; this.evTable.load();
+    this._logPage = 1; this.logTable.load();
     forkJoin({
       details: this.api.detailsNamespace(cluster, name, range),
       counts: this.api.countNamespace(cluster, name, range),
@@ -834,9 +945,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       workloads: this.api.tableWorkloads(cluster, range, name),
       services: this.api.tableServices(cluster, name, range),
       pvcs: this.api.tablePvcs(cluster, name, range),
-      quotas: this.api.tableQuotas(cluster, name, range),
-      events: this.api.tableNamespaceEvents(cluster, name, range),
-      logs: this.api.tableLogs(cluster, name, undefined, range),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
@@ -857,39 +965,18 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     const labels = textOf(info['labels']);
     this.ns.labels = labels === '-' ? '' : labels;
 
-    this.workloads = workloadRows.map(r => {
-      const status = textOf(r['status']);
-      return {
-        name: textOf(r['name']), type: textOf(r['type']), pods: textOf(pick(r, 'readyText', 'pods')),
-        cpu: numberOf(r['cpuMillicores']) === null ? '-' : millicores(r['cpuMillicores'] as number),
-        mem: formatBytes(r['memoryBytes']), age: textOf(r['age']), status,
-        ok: ['Running', 'Healthy', 'Completed', 'Ready'].includes(status),
-      };
-    });
 
-    this.services = asRows(data.services).map(r => ({
-      name: textOf(pick(r, 'name', 'service')), type: textOf(r['type']), clusterIp: textOf(pick(r, 'clusterIp', 'clusterIP')),
-      externalIp: textOf(pick(r, 'externalIp', 'externalIP')), ports: textOf(r['ports']), age: textOf(r['age']),
-    }));
+
+
 
     const pvcRows = asRows(data.pvcs);
-    this.pvcs = pvcRows.map(r => ({
-      name: textOf(r['name']), status: textOf(pick(r, 'status', 'phase')),
-      capacity: formatBytes(pick(r, 'capacityBytes', 'capacity')), used: formatBytes(pick(r, 'usedBytes', 'used')),
-      storageClass: textOf(pick(r, 'storageClass', 'storageClassName')), age: textOf(r['age']),
-    }));
 
-    this.quotas = asRows(data.quotas).map(r => ({
-      name: textOf(r['name']), type: textOf(pick(r, 'type', 'resource')),
-      used: textOf(r['used']), hard: textOf(pick(r, 'hard', 'limit')),
-    }));
 
-    this.events = asRows(data.events).map(r => ({
-      time: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
-    }));
-    this.logs = asRows(data.logs).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']) }));
-    this.wlPage = this.svcPage = this.pvcPage = this.quotaPage = this.evPage = this.logPage = 1;
 
+
+
+
+    
     this.buildStats(workloadRows, data);
     this.buildCharts(asRecord(data.chart));
     this.buildDonuts(workloadRows, pvcRows);
@@ -920,7 +1007,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     const allPods = numberOf(counts['totalPods']) ?? numberOf(pods['total']);
     const podStatusSummary = `Running ${runningPods ?? '-'} | Succeeded ${succeededPods ?? '-'} | Pending ${pendingPods ?? '-'} | Failed ${failedPods ?? '-'}`;
 
-    const typeCounts = this.services.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.type]: (acc[s.type] ?? 0) + 1 }), {});
+    const typeCounts = asRows(data.services).reduce<Record<string, number>>((acc, s) => ({ ...acc, [String(s['type'])]: (acc[String(s['type'])] ?? 0) + 1 }), {});
 
     this.stats = [
       card('Total Pods', 'cube', '#e6f1fd', '#1e88e5', runningPods===null || allPods===null ? '-' : `${runningPods} / ${allPods}`, podStatusSummary, allPods !== null && allPods>0 && runningPods=== allPods),
@@ -928,10 +1015,10 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       byKind('StatefulSets', ['StatefulSet'], 'database', '#fdeee0', '#f28c28'),
       byKind('DaemonSets', ['DaemonSet'], 'gear', '#f1e8fd', '#8b3ff0'),
       byKind('Jobs / CronJobs', ['Job', 'CronJob'], 'calendarCheck', '#e3f7ea', '#22a45d'),
-      card('Services', 'network', '#e6f1fd', '#1e88e5', Array.isArray(data.services) ? String(this.services.length) : '-',
+      card('Services', 'network', '#e6f1fd', '#1e88e5', Array.isArray(data.services) ? String(asRows(data.services).length) : '-',
         Object.entries(typeCounts).map(([type, n]) => `${n} ${type}`).join(', ') || '-'),
-      card('Persistent Volume Claims', 'database', '#e3f7ea', '#22a45d', Array.isArray(data.pvcs) ? String(this.pvcs.length) : '-',
-        this.pvcs.length ? `${this.pvcs.filter(p => p.status === 'Bound').length} Bound` : '-'),
+      card('Persistent Volume Claims', 'database', '#e3f7ea', '#22a45d', Array.isArray(data.pvcs) ? String(asRows(data.pvcs).length) : '-',
+        asRows(data.pvcs).length ? `${asRows(data.pvcs).filter(p => (p['status'] ?? p['phase']) === 'Bound').length} Bound` : '-'),
     ];
   }
 

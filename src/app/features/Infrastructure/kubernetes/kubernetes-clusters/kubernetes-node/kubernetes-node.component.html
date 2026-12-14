@@ -554,7 +554,7 @@
                 <path d="M21 21l-4.35-4.35" />
               </svg>
               <input type="text" placeholder="Search nodes..." [(ngModel)]="searchTerm"
-                (ngModelChange)="currentPage = 1" />
+                (ngModelChange)="onFilterChange()" />
             </div>
 
             <!-- Export Dropdown -->
@@ -728,7 +728,7 @@
         <!-- Table Pagination Footer (Identical to Cluster Overview) -->
         <div class="mrum-pagination-container">
           <div class="mrum-showing-text">
-            Showing {{ startIndex }} to {{ endIndex }} of {{ filteredNodes.length }} nodes
+            Showing {{ startIndex }} to {{ endIndex }} of {{ totalRows }} nodes
           </div>
           <div class="mrum-pagination-controls">
             <div class="mrum-per-page">

@@ -151,12 +151,10 @@
             <th class="th-num" (click)="toggleSort('services')">
               <span>SERVICES</span>
               <span class="th-arrow" [class.active]="sortColumn === 'services'">↑</span>
-            </th>
-            <th class="th-alerts" (click)="toggleSort('alertsCount')">
+            </th><th class="th-alerts" (click)="toggleSort('alertsCount')">
               <span>ALERTS</span>
-              <span class="th-alert-summary"
-                [attr.aria-label]="'Critical: ' + criticalAlerts + ', warnings: ' + warningAlerts + ', normal: ' + normalAlerts">
-                {{ criticalAlerts }}C/{{ warningAlerts }}W/{{ normalAlerts }}N
+              <span class="th-alert-summary" aria-label="Critical, Warning, Normal">
+              C/N/W
               </span>
               <span class="th-arrow" [class.active]="sortColumn === 'alertsCount'">↑</span>
             </th>
@@ -307,7 +305,7 @@
             <!-- Alerts -->
             <td class="td-alerts">
               <div class="alerts-cell">
-                <span class="alert-detail-text" *ngIf="c.alertsCount === 0; else alertCountDetails">0C/0W/0N</span>
+                <span class="alert-detail-text" *ngIf="c.alertsCount === 0; else alertCountDetails">0C/0N/0W</span>
                 <ng-template #alertCountDetails>
                   <span class="alert-badge"
                     [ngClass]="(c.alertsCount ?? 0) >= 2 ? 'badge-red' : (c.alertsCount === 1 ? 'badge-amber' : 'badge-gray')">

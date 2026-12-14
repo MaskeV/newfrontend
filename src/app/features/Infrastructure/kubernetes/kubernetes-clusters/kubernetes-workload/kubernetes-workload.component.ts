@@ -190,7 +190,7 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
         { label: 'Healthy Workloads', value: `${num(c.healthyWorkloads)}`, sub: `${num(c.healthyPct)}% of total`, tone: 'green', icon: 'check' },
         { label: 'Workloads with Issues', value: `${num(c.workloadsWithIssues)}`, sub: `${num(c.issuesPct)}% of total`, tone: 'orange', icon: 'alert', danger: true },
         { label: 'Updating Workloads', value: `${num(c.updatingWorkloads)}`, sub: `${num(c.updatingPct)}% of total`, tone: 'purple', icon: 'refresh' },
-        { label: 'Total Pods', value: `${num(c.totalPods)}`, sub: `Running ${num(c.podsRunning)} | Succeeded ${num(c.podsSucceeded)} | Pending ${num(c.podsPending)} | Failed ${num(c.podsFailed)}`, tone: 'blue', icon: 'database' }
+        { label: 'Total Pods', value: `${num(c.totalPods)}`, sub: `Running ${num(c.podsRunning)} | Pending ${num(c.podsPending)} | Failed ${num(c.podsFailed)}`, tone: 'blue', icon: 'database' }
       ];
       const byType = c.byType ?? {};
       this.typeStats = this.typeMeta.map(t => ({ ...t, count: num(byType[t.type]) }));
