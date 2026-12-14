@@ -1224,3 +1224,8 @@ app-kubernetes-namespace .td-actions {
   justify-content: flex-start !important;
 }
 
+
+/* Kubernetes log tables: one line until clicked */
+.log-msg { max-width: 60ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.log-msg.open { white-space: pre-wrap; word-break: break-word; }
+.log-src a, .log-src span { display: block; white-space: nowrap; cursor: pointer; }
