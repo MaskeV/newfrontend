@@ -5,7 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubernetes-tab-header.component";
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
 import { DateService } from '../../../../../services/date.service';
-import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sTimeRange, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
+import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sPaginatedResponse, K8sTimeRange, K8sWorkloadSummary, num } from '../../../../../services/k8s-api.service';
 import { Subscription } from 'rxjs';
 
 
@@ -76,6 +76,8 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   readonly timeRanges = K8S_TIME_RANGES;
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
+  private workloadRequest?: Subscription;
+  private exportRequest?: Subscription;
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   loading = false;
   loadError = false;
@@ -134,8 +136,11 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
 
   rows: Workload[] = [];
   total = 0;
+  private serverTotalPages = 1;
+  private serverPaged = false;
 
   exportMenuOpen = false;
+  exportError = '';
 
   constructor(
     private route: ActivatedRoute,
@@ -164,6 +169,8 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.dateRangeSubscription.unsubscribe();
+    this.workloadRequest?.unsubscribe();
+    this.exportRequest?.unsubscribe();
   }
 
   /** Loads stat cards, type/status/namespace breakdowns and the workloads table. */
@@ -203,30 +210,14 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
         .map((n: any, i: number) => ({ name: n.name, workloads: num(n.workloads), color: palette[i] }));
     });
 
-    this.api.tableWorkloads(this.selectedCluster, this.requestRange).subscribe(rows => {
-      this.loading = false;
-      if (!rows) { this.loadError = true; this.workloads = []; this.applyFilters(); return; }
-      this.workloads = rows.map(r => ({
-        name: r.name,
-        type: r.type as WorkloadType,
-        namespace: r.namespace,
-        status: (['Healthy','Degraded','Updating','Completed'].includes(r.status) ? r.status : 'Degraded'),
-        pods: r.readyText ?? '-',
-        // API gives absolute usage (not %), so the bars stay empty and the raw value is shown
-        cpu: 0,
-        memory: 0,
-        cpuLabel: r.cpuMillicores == null ? '-' : `${r.cpuMillicores}m`,
-        memoryLabel: r.memoryBytes == null ? '-' : `${Math.round(r.memoryBytes / 1048576)} MiB`,
-        age: r.age ?? '-',
-        version: r.version ?? '-'
-      }));
-      this.page = 1;
-      this.applyFilters();
-    });
+    this.page = 1;
+    this.loadWorkloads();
   }
 
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.total / (this.pageSize || 10)));
+    return this.serverPaged
+      ? Math.max(1, this.serverTotalPages)
+      : Math.max(1, Math.ceil(this.total / (this.pageSize || 10)));
   }
 
   get rangeStart(): number {
@@ -261,7 +252,7 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
       this.pageSize = 10;
     }
     this.page = 1;
-    this.applyFilters();
+    this.refreshPage();
   }
 
   // ---- Handlers ----
@@ -273,44 +264,45 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   onSearch(value: string): void {
     this.searchTerm = value;
     this.page = 1;
-    this.applyFilters();
+    this.loadWorkloads();
   }
 
   selectType(type: WorkloadType | null): void {
     this.activeType = type;
     this.page = 1;
-    this.applyFilters();
+    this.loadWorkloads();
   }
 
   toggleSort(): void {
     this.sortDir = this.sortDir === 'asc' ? 'desc' : 'asc';
-    this.applyFilters();
+    this.page = 1;
+    this.loadWorkloads();
   }
 
   onPageSizeChange(value: string): void {
     this.pageSize = +value;
     this.page = 1;
-    this.applyFilters();
+    this.refreshPage();
   }
 
   previousPage(): void {
     if (this.page > 1) {
       this.page--;
-      this.applyFilters();
+      this.refreshPage();
     }
   }
 
   nextPage(): void {
     if (this.page < this.totalPages) {
       this.page++;
-      this.applyFilters();
+      this.refreshPage();
     }
   }
 
-  goToPage(page: any): void {
-    if (page !== '...') {
+  goToPage(page: number | string): void {
+    if (typeof page === 'number' && page !== this.page) {
       this.page = page;
-      this.applyFilters();
+      this.refreshPage();
     }
   }
 
@@ -391,7 +383,7 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
     this.statusFilter = status;
     this.statusMenuOpen = false;
     this.page = 1;
-    this.applyFilters();
+    this.loadWorkloads();
   }
 
   toggleTypeMenu(): void {
@@ -411,8 +403,26 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   }
 
   exportWorkloads(format: 'xlsx' | 'csv'): void {
+    this.exportError = '';
+    if (this.serverPaged) {
+      this.exportRequest?.unsubscribe();
+      this.exportMenuOpen = false;
+      this.exportRequest = this.api.tableWorkloads(this.selectedCluster, this.requestRange).subscribe(rows => {
+        if (!rows) {
+          this.exportError = 'Could not load workloads for export';
+          this.exportMenuOpen = true;
+          return;
+        }
+        this.downloadWorkloads(this.getFilteredWorkloads(this.mapWorkloads(rows)), format);
+      });
+      return;
+    }
+
     this.exportMenuOpen = false;
-    const fullDataset = this.getFilteredWorkloads();
+    this.downloadWorkloads(this.getFilteredWorkloads(), format);
+  }
+
+  private downloadWorkloads(fullDataset: Workload[], format: 'xlsx' | 'csv'): void {
     const columns: ExportColumn<Workload>[] = [
       { header: 'Workload Name', field: 'name' },
       { header: 'Type', field: 'type' },
@@ -448,10 +458,10 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   }
 
   // ---- Internals ----
-  getFilteredWorkloads(): Workload[] {
+  getFilteredWorkloads(workloads: Workload[] = this.workloads): Workload[] {
     const term = this.searchTerm.trim().toLowerCase();
 
-    const filtered = this.workloads
+    const filtered = workloads
       .filter(w => !this.activeType || w.type === this.activeType)
       .filter(w => this.statusFilter === 'All' || w.status === this.statusFilter)
       .filter(w => !term || [w.name, w.namespace, w.type].some(v => v.toLowerCase().includes(term)));
@@ -465,10 +475,102 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
 
   private applyFilters(): void {
     const filtered = this.getFilteredWorkloads();
-    this.total = filtered.length;
+    if (this.serverPaged) {
+      this.total = this.workloadTotal;
+      this.rows = filtered;
+      return;
+    }
 
+    this.total = filtered.length;
+    this.page = Math.min(this.page, this.totalPages);
     const start = (this.page - 1) * this.pageSize;
     this.rows = filtered.slice(start, start + this.pageSize);
+  }
+
+  private workloadTotal = 0;
+
+  private refreshPage(): void {
+    if (this.serverPaged) {
+      this.loadWorkloads();
+    } else {
+      this.applyFilters();
+    }
+  }
+
+  private loadWorkloads(): void {
+    if (!this.selectedCluster) return;
+
+    this.loading = true;
+    this.loadError = false;
+    this.rows = [];
+    this.workloadRequest?.unsubscribe();
+
+    const useServerPagination = !this.hasClientSideFilters();
+    const handleResponse = (response: K8sPaginatedResponse<any> | any[] | null): void => {
+      this.loading = false;
+      if (useServerPagination) {
+        const pageResponse = response as K8sPaginatedResponse<any> | null;
+        if (!pageResponse || !Array.isArray(pageResponse.rows)) {
+          this.loadError = true;
+          this.workloads = [];
+          this.workloadTotal = 0;
+          this.serverTotalPages = 1;
+          this.serverPaged = true;
+          this.applyFilters();
+          return;
+        }
+        this.serverPaged = true;
+        this.workloadTotal = pageResponse.totalRows;
+        this.serverTotalPages = pageResponse.totalPages;
+        this.page = pageResponse.page;
+        this.workloads = this.mapWorkloads(pageResponse.rows);
+      } else {
+        if (!Array.isArray(response)) {
+          this.loadError = true;
+          this.workloads = [];
+          this.workloadTotal = 0;
+          this.serverPaged = false;
+          this.applyFilters();
+          return;
+        }
+        this.serverPaged = false;
+        this.workloadTotal = response.length;
+        this.workloads = this.mapWorkloads(response);
+      }
+      this.applyFilters();
+    };
+
+    this.workloadRequest = useServerPagination
+      ? this.api.tableWorkloadsPage(this.selectedCluster, this.requestRange, this.page, this.pageSize)
+        .subscribe(handleResponse)
+      : this.api.tableWorkloads(this.selectedCluster, this.requestRange)
+        .subscribe(handleResponse);
+  }
+
+  private hasClientSideFilters(): boolean {
+    return Boolean(
+      this.searchTerm.trim() ||
+      this.activeType ||
+      this.statusFilter !== 'All' ||
+      this.sortDir
+    );
+  }
+
+  private mapWorkloads(rows: any[]): Workload[] {
+    return rows.map(r => ({
+      name: r.name,
+      type: r.type as WorkloadType,
+      namespace: r.namespace,
+      status: (['Healthy', 'Degraded', 'Updating', 'Completed'].includes(r.status) ? r.status : 'Degraded'),
+      pods: r.readyText ?? '-',
+      // API gives absolute usage (not %), so the bars stay empty and the raw value is shown
+      cpu: 0,
+      memory: 0,
+      cpuLabel: r.cpuMillicores == null ? '-' : `${r.cpuMillicores}m`,
+      memoryLabel: r.memoryBytes == null ? '-' : `${Math.round(r.memoryBytes / 1048576)} MiB`,
+      age: r.age ?? '-',
+      version: r.version ?? '-'
+    }));
   }
 
   hoveredType: WorkloadType | null = null;

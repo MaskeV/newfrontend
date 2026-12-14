@@ -895,7 +895,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     this.buildDonuts(workloadRows, pvcRows);
   }
 
-  private buildStats(workloadRows: Rec[], data: { workloads?: unknown; services?: unknown; pvcs?: unknown }): void {
+  private buildStats(workloadRows: Rec[], data: { details?: unknown ,workloads?: unknown; services?: unknown; pvcs?: unknown }): void {
     const haveWorkloads = Array.isArray(data.workloads);
     /** ready / total pods parsed from each workload's "1/1" text. */
     const readiness = workloadRows.map(r => {
@@ -910,12 +910,15 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       return card(label, icon, bg, color, haveWorkloads ? `${ready} / ${items.length}` : '-',
         items.length ? 'Ready' : '-', items.length > 0 && ready === items.length);
     };
-    const readyPods = readiness.reduce((sum, r) => sum + r.ready, 0);
-    const totalPods = readiness.reduce((sum, r) => sum + r.desired, 0);
+
+    const pods = asRecord(asRecord(data.details)['pods']);
+    const runningPods = numberOf(pods['running']);
+    const allPods = numberOf(pods['total']);
+
     const typeCounts = this.services.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.type]: (acc[s.type] ?? 0) + 1 }), {});
 
     this.stats = [
-      card('Total Pods', 'cube', '#e6f1fd', '#1e88e5', haveWorkloads ? `${readyPods} / ${totalPods}` : '-', 'Ready / desired', totalPods > 0 && readyPods === totalPods),
+      card('Total Pods', 'cube', '#e6f1fd', '#1e88e5', runningPods===null || allPods===null ? '-' : `${runningPods} / ${allPods}`, 'Running / total', allPods !== null && allPods>0 && runningPods=== allPods),
       byKind('Deployments', ['Deployment'], 'layers', '#e3f7ea', '#22a45d'),
       byKind('StatefulSets', ['StatefulSet'], 'database', '#fdeee0', '#f28c28'),
       byKind('DaemonSets', ['DaemonSet'], 'gear', '#f1e8fd', '#8b3ff0'),

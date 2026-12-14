@@ -159,6 +159,14 @@ export interface K8sWorkloadSummary {
   byNamespace: { name: string; workloads: number }[];
 }
 
+export interface K8sPaginatedResponse<T> {
+  rows: T[];
+  page: number;
+  size: number;
+  totalRows: number;
+  totalPages: number;
+}
+
 /**
  * Client for the Kubernetes service (k8s-latest): /api/k8s/{clusters,count,table,details,chart}.
  * Every call returns the inner `serviceResponse` (or null on error / non-success status).
@@ -212,6 +220,11 @@ export class K8sApiService {
   tableNamespaceEvents(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/namespaceEvents', { cluster, namespace, ...k8sRange(range) }); }
   tableQuotas(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/quotas', { cluster, namespace, ...k8sRange(range) }); }
   tableWorkloads(cluster: string, range: K8sTimeRange, namespace?: string) { return this.get<any[]>('table/workloads', { cluster, namespace, ...k8sRange(range) }); }
+  tableWorkloadsPage(cluster: string, range: K8sTimeRange, page: number, size: number, namespace?: string) {
+    return this.get<K8sPaginatedResponse<any>>('table/workloads', {
+      cluster, namespace, page: String(page), size: String(size), ...k8sRange(range)
+    });
+  }
   tableWorkloadPods(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadPods', { cluster, namespace, name, kind, ...k8sRange(range) }); }
   tableWorkloadServices(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadServices', { cluster, namespace, name, kind, ...k8sRange(range) }); }
   tableWorkloadEvents(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadEvents', { cluster, namespace, name, kind, ...k8sRange(range) }); }

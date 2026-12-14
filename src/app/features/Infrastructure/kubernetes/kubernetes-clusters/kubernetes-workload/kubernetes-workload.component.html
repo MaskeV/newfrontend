@@ -360,6 +360,7 @@
                                     <span>Export</span>
                                 </button>
                                 <div class="k8s-export-menu" *ngIf="exportMenuOpen" (click)="$event.stopPropagation()">
+                                    <div *ngIf="exportError" role="alert">{{ exportError }}</div>
                                     <button type="button" class="k8s-export-item" (click)="exportWorkloads('xlsx')">
                                         <span class="k8s-export-badge xlsx">XLSX</span>
                                         <span>Download Excel</span>
@@ -467,7 +468,6 @@
                                     <th>CPU Usage</th>
                                     <th>Memory Usage</th>
                                     <th>Age</th>
-                                    <th>Version</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -554,7 +554,6 @@
                                         </div>
                                     </td>
                                     <td>{{ w.age }}</td>
-                                    <td>{{ w.version }}</td>
                                 </tr>
                                 <tr *ngIf="!rows.length">
                                     <td colspan="9" class="kw-empty">{{ loading ? 'Loading workloads…' : loadError ? 'Could not load workloads' : 'No workloads found' }}</td>
