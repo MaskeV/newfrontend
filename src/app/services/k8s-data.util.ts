@@ -46,8 +46,21 @@ export function formatDateTime(v: unknown): string {
   return parseK8sTimeBucket(v)?.toLocaleString() ?? textOf(v);
 }
 
+/**
+ * X-axis label for a chart point. The backend shortens time_bucket with the range:
+ * 8 digits (yyyyMMdd) for 1 week, 10 digits (yyyyMMddHH) for 1 day, 12+ digits for minutes.
+ */
 export function formatClock(v: unknown): string {
-  return parseK8sTimeBucket(v)?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '-';
+  const date = parseK8sTimeBucket(v);
+  if (!date) return '-';
+
+  const time = () => date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false });
+  const day = () => date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+
+  const digits = typeof v === 'string' ? v.trim().length : 12;
+  if (digits === 8) return day();
+  if (digits === 10) return `${day()}, ${time()}`;
+  return time();
 }
 
 export interface TimedValue { time: string; value: number; }

@@ -43,24 +43,21 @@ export function parseK8sTimeBucket(value: unknown): Date | null {
 
   if (typeof value !== 'string' || !value.trim()) return null;
 
-  const compact = value.trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})?$/);
+  // Accepts yyyyMMdd (daily bucket), yyyyMMddHH (hourly bucket), yyyyMMddHHmm and yyyyMMddHHmmss.
+  const compact = value.trim().match(/^(\d{4})(\d{2})(\d{2})(\d{2})?(\d{2})?(\d{2})?$/);
   if (compact) {
     const [, year, month, day, hour, minute, second] = compact;
-    const date = new Date(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      Number(hour),
-      Number(minute),
-      Number(second || 0)
-    );
+    const h = Number(hour || 0);
+    const m = Number(minute || 0);
+    const s = Number(second || 0);
+    const date = new Date(Number(year), Number(month) - 1, Number(day), h, m, s);
     if (
       date.getFullYear() !== Number(year) ||
       date.getMonth() !== Number(month) - 1 ||
       date.getDate() !== Number(day) ||
-      date.getHours() !== Number(hour) ||
-      date.getMinutes() !== Number(minute) ||
-      date.getSeconds() !== Number(second || 0)
+      date.getHours() !== h ||
+      date.getMinutes() !== m ||
+      date.getSeconds() !== s
     ) {
       return null;
     }
@@ -96,6 +93,7 @@ export interface K8sInventoryCluster {
   meta: string;
   status: 'Issues' | 'Healthy';
   provider: string;
+  applicationTechnology?: string | null;
   providerIcon: 'azure' | 'gcp' | 'aws' | 'generic';
   clusterIcon: 'aks' | 'gke' | 'eks' | 'cube';
   version: string | null;

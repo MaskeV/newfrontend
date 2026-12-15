@@ -8,7 +8,7 @@ import { forkJoin } from 'rxjs';
 
 type Cluster = K8sInventoryCluster;
 
-type ColumnKey = 'provider' | 'version' | 'namespaces' | 'workloads' | 'services' | 'alerts' | 'resourcePressure' | 'telemetry' | 'nodes' | 'pods';
+type ColumnKey = 'provider' | 'applicationTechnology' | 'version' | 'namespaces' | 'workloads' | 'services' | 'alerts' | 'resourcePressure' | 'telemetry' | 'nodes' | 'pods';
 
 interface ColumnDef {
   key: ColumnKey;
@@ -163,6 +163,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
   // ---- Column visibility ----
   columns: ColumnDef[] = [
     { key: 'provider', label: 'Provider', visible: true },
+    { key: 'applicationTechnology', label: 'Technology Type', visible: true },
     { key: 'version', label: 'Version', visible: true },
     { key: 'namespaces', label: 'Namespaces', visible: true },
     { key: 'workloads', label: 'Workloads', visible: true },
@@ -176,6 +177,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
     this.columnsMenuOpen = !this.columnsMenuOpen;
     this.statusMenuOpen = false;
     this.providerMenuOpen = false;
+    this.technologyMenuOpen = false;
   }
 
   isColumnVisible(key: ColumnKey): boolean {
@@ -198,9 +200,29 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
   providerMenuOpen = false;
   providerOptions = ['All', 'Azure', 'AWS', 'GCP', 'Self-managed'];
 
-  toggleStatusMenu(): void {
+  // Filter popups are position: fixed so the table's overflow can't clip them; this stores where to draw the open one.
+  popupStyle: Record<string, string> = {};
+
+  private placePopup(ev?: Event): void {
+    const wrap = (ev?.currentTarget as HTMLElement | null)?.closest('.th-filter-wrap') as HTMLElement | null;
+    if (!wrap) return;
+    const rect = wrap.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 200));
+    this.popupStyle = { top: `${rect.bottom + 6}px`, left: `${left}px` };
+  }
+
+  @HostListener('window:resize')
+  closeFilterMenus(): void {
+    this.statusMenuOpen = false;
+    this.providerMenuOpen = false;
+    this.technologyMenuOpen = false;
+  }
+
+  toggleStatusMenu(ev?: Event): void {
+    this.placePopup(ev);
     this.statusMenuOpen = !this.statusMenuOpen;
     this.providerMenuOpen = false;
+    this.technologyMenuOpen = false;
     this.columnsMenuOpen = false;
   }
 
@@ -212,9 +234,11 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
     this.currentPage = 1;
   }
 
-  toggleProviderMenu(): void {
+  toggleProviderMenu(ev?: Event): void {
+    this.placePopup(ev);
     this.providerMenuOpen = !this.providerMenuOpen;
     this.statusMenuOpen = false;
+    this.technologyMenuOpen = false;
     this.columnsMenuOpen = false;
   }
 
@@ -223,6 +247,34 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
       this.providerFilter = provider;
     }
     this.providerMenuOpen = false;
+    this.currentPage = 1;
+  }
+
+  // ---- Technology Type filter (options come from the loaded clusters) ----
+  technologyFilter = 'All';
+  technologyMenuOpen = false;
+
+  get technologyOptions(): string[] {
+    const values = new Set<string>();
+    this.clusters.forEach(c => {
+      if (c.applicationTechnology) values.add(c.applicationTechnology);
+    });
+    return ['All', ...Array.from(values).sort((a, b) => a.localeCompare(b))];
+  }
+
+  toggleTechnologyMenu(ev?: Event): void {
+    this.placePopup(ev);
+    this.technologyMenuOpen = !this.technologyMenuOpen;
+    this.statusMenuOpen = false;
+    this.providerMenuOpen = false;
+    this.columnsMenuOpen = false;
+  }
+
+  setTechnologyFilter(technology?: string): void {
+    if (technology !== undefined) {
+      this.technologyFilter = technology;
+    }
+    this.technologyMenuOpen = false;
     this.currentPage = 1;
   }
 
@@ -238,7 +290,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
       { header: 'Environment', field: 'meta' },
       { header: 'Status', field: 'status' },
       { header: 'Provider', field: 'provider' },
-      { header: 'ApplicationTechnology', field: 'applicationTechnology' },
+      { header: 'Technology Type', field: 'applicationTechnology' },
       { header: 'Version', field: 'version' },
       { header: 'Namespaces', field: 'namespaces' },
       { header: 'Workloads', field: 'workloads' },
@@ -269,6 +321,9 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
     if (this.providerMenuOpen && !target.closest('.provider-filter-wrap')) {
       this.providerMenuOpen = false;
     }
+    if (this.technologyMenuOpen && !target.closest('.technology-filter-wrap')) {
+      this.technologyMenuOpen = false;
+    }
     if (this.exportMenuOpen && !target.closest('.k8s-export-wrap')) {
       this.exportMenuOpen = false;
     }
@@ -296,14 +351,17 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
       const matchesSearch = !term ||
         (c.name && c.name.toLowerCase().includes(term)) ||
         (c.meta && c.meta.toLowerCase().includes(term)) ||
-        (c.provider && c.provider.toLowerCase().includes(term));
+        (c.provider && c.provider.toLowerCase().includes(term)) ||
+        (c.applicationTechnology && c.applicationTechnology.toLowerCase().includes(term));
 
       const matchesStatus = !this.statusFilter || this.statusFilter === 'All' ||
         (c.status && c.status.trim().toLowerCase() === this.statusFilter.trim().toLowerCase());
       const matchesProvider = !this.providerFilter || this.providerFilter === 'All' ||
         (c.provider && c.provider.trim().toLowerCase() === this.providerFilter.trim().toLowerCase());
+      const matchesTechnology = !this.technologyFilter || this.technologyFilter === 'All' ||
+        (c.applicationTechnology && c.applicationTechnology.trim().toLowerCase() === this.technologyFilter.trim().toLowerCase());
 
-      return matchesSearch && matchesStatus && matchesProvider;
+      return matchesSearch && matchesStatus && matchesProvider && matchesTechnology;
     });
   }
 

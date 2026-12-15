@@ -76,7 +76,7 @@
     </div>
 
     <!-- Cluster Table -->
-    <div class="table-responsive">
+    <div class="table-responsive" (scroll)="closeFilterMenus()">
       <table>
         <thead>
           <tr>
@@ -84,17 +84,41 @@
               <span>NAME</span>
               <span class="th-arrow" [class.active]="sortColumn === 'name'">↑</span>
             </th>
-            <th class="th-status th-filter-col">
-              <div class="th-filter-wrap status-filter-wrap">
-                <span class="th-header-title" (click)="toggleStatusMenu(); $event.stopPropagation()">STATUS</span>
-                <button type="button" class="th-filter-trigger" [class.active]="statusFilter !== 'All'"
-                  (click)="toggleStatusMenu(); $event.stopPropagation()" title="Filter by status">
+             <th class="th-version th-filter-col">
+              <div class="th-filter-wrap technology-filter-wrap">
+                <span class="th-header-title" (click)="toggleTechnologyMenu($event); $event.stopPropagation()">TECHNOLOGY TYPE</span>
+                <button type="button" class="th-filter-trigger" [class.active]="technologyFilter !== 'All'"
+                  (click)="toggleTechnologyMenu($event); $event.stopPropagation()" title="Filter by technology type">
                   <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"
                     stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
                   </svg>
                 </button>
-                <div class="th-filter-popup" *ngIf="statusMenuOpen" (click)="$event.stopPropagation()">
+                <div class="th-filter-popup" *ngIf="technologyMenuOpen" [ngStyle]="popupStyle" (click)="$event.stopPropagation()">
+                  <div class="th-filter-option" *ngFor="let opt of technologyOptions"
+                    [class.selected]="technologyFilter === opt" (click)="setTechnologyFilter(opt)">
+                    <span class="th-filter-check">
+                      <svg *ngIf="technologyFilter === opt" viewBox="0 0 24 24" width="12" height="12" fill="none"
+                        stroke="currentColor" stroke-width="3">
+                        <path d="M20 6L9 17l-5-5" />
+                      </svg>
+                    </span>
+                    <span class="th-filter-label">{{ opt }}</span>
+                  </div>
+                </div>
+              </div>
+            </th>
+            <th class="th-status th-filter-col">
+              <div class="th-filter-wrap status-filter-wrap">
+                <span class="th-header-title" (click)="toggleStatusMenu($event); $event.stopPropagation()">STATUS</span>
+                <button type="button" class="th-filter-trigger" [class.active]="statusFilter !== 'All'"
+                  (click)="toggleStatusMenu($event); $event.stopPropagation()" title="Filter by status">
+                  <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
+                  </svg>
+                </button>
+                <div class="th-filter-popup" *ngIf="statusMenuOpen" [ngStyle]="popupStyle" (click)="$event.stopPropagation()">
                   <div class="th-filter-option" *ngFor="let opt of statusOptions"
                     [class.selected]="statusFilter === opt" (click)="setStatusFilter(opt)">
                     <span class="th-filter-check">
@@ -110,15 +134,15 @@
             </th>
             <th class="th-provider th-filter-col">
               <div class="th-filter-wrap provider-filter-wrap">
-                <span class="th-header-title" (click)="toggleProviderMenu(); $event.stopPropagation()">PROVIDER</span>
+                <span class="th-header-title" (click)="toggleProviderMenu($event); $event.stopPropagation()">PROVIDER</span>
                 <button type="button" class="th-filter-trigger" [class.active]="providerFilter !== 'All'"
-                  (click)="toggleProviderMenu(); $event.stopPropagation()" title="Filter by provider">
+                  (click)="toggleProviderMenu($event); $event.stopPropagation()" title="Filter by provider">
                   <svg viewBox="0 0 24 24" width="10" height="10" fill="none" stroke="currentColor" stroke-width="2.2"
                     stroke-linecap="round" stroke-linejoin="round">
                     <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon>
                   </svg>
                 </button>
-                <div class="th-filter-popup" *ngIf="providerMenuOpen" (click)="$event.stopPropagation()">
+                <div class="th-filter-popup" *ngIf="providerMenuOpen" [ngStyle]="popupStyle" (click)="$event.stopPropagation()">
                   <div class="th-filter-option" *ngFor="let opt of providerOptions"
                     [class.selected]="providerFilter === opt" (click)="setProviderFilter(opt)">
                     <span class="th-filter-check">
@@ -132,6 +156,7 @@
                 </div>
               </div>
             </th>
+           
             <th class="th-version" (click)="toggleSort('version')">
               <span>VERSION</span>
               <span class="th-arrow" [class.active]="sortColumn === 'version'">↑</span>
@@ -219,6 +244,9 @@
               </div>
             </td>
 
+                   <!-- Technology Type -->
+            <td class="td-version">{{ c.applicationTechnology || '-' }}</td>
+
             <!-- Status -->
             <td class="td-status">
               <span class="status-pill" [ngClass]="c.status === 'Issues' ? 'status-issues' : 'status-healthy'"
@@ -279,6 +307,8 @@
                 <span class="provider-name">{{ c.provider }}</span>
               </div>
             </td>
+
+     
 
             <!-- Version -->
             <td class="td-version">{{ c.version }}</td>
@@ -341,7 +371,7 @@
           </tr>
 
           <tr *ngIf="pagedClusters.length === 0">
-            <td class="empty-state" [attr.colspan]="9">
+            <td class="empty-state" [attr.colspan]="10">
               <ng-container *ngIf="loading">Loading clusters…</ng-container>
               <ng-container *ngIf="!loading && loadError">{{ loadError }}</ng-container>
               <ng-container *ngIf="!loading && !loadError">No clusters match your filter or search criteria.</ng-container>
@@ -361,7 +391,7 @@
           <div class="per-page-wrap">
             <select [(ngModel)]="rowsPerPage" (ngModelChange)="onRowsPerPageChange($event)" class="per-page-select">
               <option [value]="5">5</option>
-              <option [value]="10">10</option>
+              <option [value]="15">15</option>
               <option [value]="25">25</option>
               <option [value]="50">50</option>
             </select>

@@ -1087,9 +1087,12 @@ th:not(.th-actions):hover {
 }
 
 .th-filter-popup {
-  position: absolute;
-  top: calc(100% + 6px);
+  /* fixed (top/left set from the component) so .table-responsive / .table-card overflow can't clip it */
+  position: fixed;
+  top: 0;
   left: 0;
+  max-height: 60vh;
+  overflow-y: auto;
   min-width: 145px;
   background: #ffffff;
   border: 1px solid #e2e8f0;
