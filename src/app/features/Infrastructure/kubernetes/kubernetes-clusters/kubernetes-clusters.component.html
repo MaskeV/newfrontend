@@ -126,7 +126,19 @@
       </section>
 
       <section class="row row-trends" aria-label="Cluster utilization">
-        <article class="panel" *ngFor="let chart of trendCharts">
+        <ng-container *ngFor="let chart of trendCharts">
+          <ng-container *ngTemplateOutlet="trendPanel; context: { $implicit: chart }"></ng-container>
+        </ng-container>
+      </section>
+
+      <section class="row row-trends" aria-label="API server">
+        <ng-container *ngFor="let chart of apiServerCharts">
+          <ng-container *ngTemplateOutlet="trendPanel; context: { $implicit: chart }"></ng-container>
+        </ng-container>
+      </section>
+
+      <ng-template #trendPanel let-chart>
+        <article class="panel">
           <header class="panel-header">
             <h2 class="panel-title">{{ chart.title }}</h2>
             <span class="info-wrap" (mouseenter)="placeTip($event)">
@@ -144,7 +156,7 @@
 
           <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, chart)"
             (mouseleave)="onChartMouseLeave(chart)">
-            <p *ngIf="chart.values.length === 0" class="tile-sub data-unavailable">Chart data unavailable.</p>
+            <p *ngIf="chart.values.length === 0" class="tile-sub data-unavailable">{{ chart.kind === 'api' && apiServerLoading ? 'Loading...' : 'Chart data unavailable.' }}</p>
             <div *ngIf="chart.hovered" class="chart-tooltip-box" [class.flip]="chart.flip"
               [style.left.%]="chart.tooltipPct">
               <div class="ct-head">
@@ -182,7 +194,7 @@
             </svg>
           </div>
         </article>
-      </section>
+      </ng-template>
 
       <section class="row row-consumers" aria-label="Top resource consumers">
         <article class="panel" *ngFor="let consumer of consumers">

@@ -238,6 +238,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
       { header: 'Environment', field: 'meta' },
       { header: 'Status', field: 'status' },
       { header: 'Provider', field: 'provider' },
+      { header: 'ApplicationTechnology', field: 'applicationTechnology' },
       { header: 'Version', field: 'version' },
       { header: 'Namespaces', field: 'namespaces' },
       { header: 'Workloads', field: 'workloads' },
@@ -322,26 +323,26 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
 
   // ---- Pagination ----
   currentPage = 1;
-  rowsPerPage = 10;
-  rowsPerPageOptions = [5, 10, 25, 50];
+  rowsPerPage = 15;
+  rowsPerPageOptions = [5, 15, 25, 50];
 
   get totalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredClusters.length / (this.rowsPerPage || 10)));
+    return Math.max(1, Math.ceil(this.filteredClusters.length / (this.rowsPerPage || 15)));
   }
 
   get pagedClusters(): Cluster[] {
-    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 10;
+    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 15;
     const start = (this.currentPage - 1) * pageSize;
     return this.sortedClusters.slice(start, start + pageSize);
   }
 
   get rangeStart(): number {
-    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 10;
+    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 15;
     return this.filteredClusters.length === 0 ? 0 : (this.currentPage - 1) * pageSize + 1;
   }
 
   get rangeEnd(): number {
-    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 10;
+    const pageSize = this.rowsPerPage && this.rowsPerPage > 0 ? this.rowsPerPage : 15;
     return Math.min(this.currentPage * pageSize, this.filteredClusters.length);
   }
 
@@ -354,7 +355,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
 
   onItemsPerPageChange(): void {
     if (this.rowsPerPage === null || this.rowsPerPage === undefined || this.rowsPerPage < 1) {
-      this.rowsPerPage = 10;
+      this.rowsPerPage = 15;
     }
     this.currentPage = 1;
   }
@@ -407,6 +408,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
   newCluster = {
     name: '',
     environment: 'prod',
+
     provider: 'Azure' as 'Azure' | 'GCP' | 'AWS' | 'Self-managed',
     version: ''
   };

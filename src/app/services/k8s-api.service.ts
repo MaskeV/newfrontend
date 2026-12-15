@@ -260,6 +260,7 @@ export class K8sApiService {
 
   /* ---------- charts ---------- */
   chartCluster(cluster: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/cluster', { cluster, resolution, aggregation, ...k8sRange(range) }); }
+  chartApiServer(cluster: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/apiserver', { cluster, resolution, aggregation, ...k8sRange(range) }); }
   chartNodes(cluster: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/nodes', { cluster, resolution, aggregation, ...k8sRange(range) }); }
   chartNode(node: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/node', { node, resolution, aggregation, ...k8sRange(range) }); }
   chartNamespace(cluster: string, namespace: string, range: K8sTimeRange, resolution?: string, aggregation?: string) { return this.get('chart/namespace', { cluster, namespace, resolution, aggregation, ...k8sRange(range) }); }

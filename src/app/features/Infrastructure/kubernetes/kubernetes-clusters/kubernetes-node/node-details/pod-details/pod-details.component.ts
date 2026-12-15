@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { PagedTable } from '../../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -53,7 +54,7 @@ interface PodEvent {
   message: string;
 }
 
-interface LogRow {
+interface LogRow { container?: string; ns?: string; node?: string; pod?: string; open?: boolean;
   timestamp: string;
   message: string;
 }
@@ -76,7 +77,7 @@ const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
 @Component({
   selector: 'app-pod-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './pod-details.component.html',
   styleUrls: ['./pod-details.component.css']
 })
@@ -109,7 +110,8 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     () => this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
     () => this.api.tablePage('podEvents', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.pePage, this.peSize),
     rows => this.podEvents = rows.map((row: any) => ({
-        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message)
+        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message), open: false,
+        container: row.container || '', ns: row.namespace || '', node: row.node || ''
       })));
   private get peSize(): number { return this.peItemsPerPage > 0 ? this.peItemsPerPage : 10; }
   get peTotal(): number { return (!!this.peSearch.trim()) ? this.filteredPodEvents.length : this.peTable.total; }

@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { PagedTable } from '../../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -108,7 +109,7 @@ function buildChart(title: string, tint: string, unit: string, emptyText: string
 @Component({
   selector: 'app-service-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './service-details.component.html',
   styleUrls: ['./service-details.component.css']
 })
@@ -149,7 +150,7 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
   servedPods: PodRow[] = [];
   relatedServices: RelatedServiceRow[] = [];
   events: EventRow[] = [];
-  logs: { timestamp: string; message: string }[] = [];
+  logs: { timestamp: string; message: string; container?: string; ns?: string; node?: string; pod?: string; open?: boolean; }[] = [];
   logsRequested = false;
   logsLoading = false;
   logsError = false;
@@ -356,14 +357,14 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     rows => {
       this.logsLoading = false;
       this.logsRequested = true;
-      this.logs = rows.map(r => ({ timestamp: formatDateTime(r['timestamp']), message: textOf(r['message']) }));
+      this.logs = rows.map(r => ({ timestamp: formatDateTime(r['timestamp']), message: textOf(r['message']), open: false, pod: String(r['pod'] || ''), container: String(r['container'] || ''), ns: String(r['namespace'] || ''), node: String(r['node'] || '') }));
     });
 
   get logsTotalPages(): number {
     return Math.max(1, Math.ceil(this.logTable.total / (this.logsItemsPerPage || 10)));
   }
 
-  get pagedLogs(): { timestamp: string; message: string }[] {
+  get pagedLogs() {
     return this.logs;
   }
 

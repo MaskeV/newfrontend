@@ -29,8 +29,10 @@ interface TrendChart {
   title: string;
   tipTitle: string;
   infoText: string;
-  kind: 'cpu' | 'mem' | 'rst';
-  group: 'trend' | 'rst';
+  kind: 'cpu' | 'mem' | 'rst' | 'api';
+  group: 'trend' | 'rst' | 'api';
+  /** Unit shown in the hover card of API server charts. */
+  unit?: string;
   color: string;
   vbW: number;
   vbH: number;
@@ -61,8 +63,10 @@ interface TrendConfig {
   title: string;
   tipTitle: string;
   infoText: string;
-  kind: 'cpu' | 'mem' | 'rst';
-  group: 'trend' | 'rst';
+  kind: 'cpu' | 'mem' | 'rst' | 'api';
+  group: 'trend' | 'rst' | 'api';
+  /** Unit shown in the hover card of API server charts. */
+  unit?: string;
   color: string;
   values: number[];
   timeLabels?: string[];
@@ -171,7 +175,8 @@ function buildTrend(cfg: TrendConfig): TrendChart {
   const { line, area } = buildPath(values, plot.l, plot.r, plot.t, plot.b, 0, yMax);
 
   const yTicks: { label: string; y: number }[] = [];
-  for (let t = 0; t <= yMax; t += yStep) {
+  for (let i = 0; i <= Math.round(yMax / yStep); i++) {
+    const t = Number((i * yStep).toFixed(3)); // avoids labels such as 0.30000000000000004
     yTicks.push({ label: `${t}${suffix}`, y: plot.b - (t / yMax) * (plot.b - plot.t) });
   }
 
@@ -194,6 +199,7 @@ function buildTrend(cfg: TrendConfig): TrendChart {
     infoText: cfg.infoText,
     kind: cfg.kind,
     group: cfg.group,
+    unit: cfg.unit,
     color: cfg.color,
     vbW: cfg.vbW,
     vbH: cfg.vbH,
@@ -211,6 +217,14 @@ function buildTrend(cfg: TrendConfig): TrendChart {
     tooltipPct: 50,
     flip: false
   };
+}
+
+/** Four round steps that cover the largest value: 1, 2, 2.5 or 5 times a power of ten. */
+function axisScale(max: number): { yMax: number; yStep: number } {
+  if (max <= 0) return { yMax: 1, yStep: 0.25 };
+  const power = 10 ** Math.floor(Math.log10(max / 4));
+  const yStep = [1, 2, 2.5, 5, 10].map(m => m * power).find(step => step * 4 >= max) ?? 10 * power;
+  return { yMax: yStep * 4, yStep };
 }
 
 @Component({
@@ -264,6 +278,9 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   eventsUnavailable = false;
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
+  private apiServerSubscription = new Subscription();
+  apiServerCharts: TrendChart[] = [];
+  apiServerLoading = false;
 
   get nodeCount(): number | null {
     if (this.clusterSummaryAvailable) return this.clusterSummary.totalNodes;
@@ -419,6 +436,54 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.dateRangeSubscription.unsubscribe();
+    this.apiServerSubscription.unsubscribe();
+  }
+
+  /** Loaded on its own, so a slow API server query does not hold back the rest of the page. */
+  private loadApiServer(range: K8sDateRange | string): void {
+    this.apiServerSubscription.unsubscribe(); // drop the answer for an earlier cluster or time range
+    this.apiServerLoading = true;
+    this.updateApiServerCharts(null);
+    this.apiServerSubscription = this.api.chartApiServer(this.selectedCluster, range).subscribe(data => {
+      this.apiServerLoading = false;
+      this.updateApiServerCharts(data);
+    });
+  }
+
+  private updateApiServerCharts(response: unknown): void {
+    const payload = (response as any)?.serviceResponse ?? response;
+    const points: any[] = Array.isArray(payload?.series) ? payload.series : [];
+    const makeChart = (
+      id: string, title: string, infoText: string, field: string, unit: string, color: string, divisor = 1
+    ): TrendChart => {
+      const entries = points.flatMap(point => {
+        const value = this.readNumber(point, [field]);
+        if (value === null) return [];
+        const date = parseK8sTimeBucket(point.time_bucket);
+        return [{
+          value: value / divisor,
+          time: date ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '-'
+        }];
+      });
+      const values = entries.map(entry => entry.value);
+      const { yMax, yStep } = axisScale(Math.max(0, ...values));
+      return buildTrend({
+        id, title, tipTitle: title, infoText, kind: 'api', group: 'api', color, unit,
+        values, timeLabels: entries.map(entry => entry.time), yMax, yStep, suffix: '',
+        vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
+      });
+    };
+
+    this.apiServerCharts = [
+      makeChart('g-api-req', 'API Server Requests (req/s)',
+        'Requests per second handled by the Kubernetes API server.', 'requests_per_sec', 'req/s', '#6366f1'),
+      makeChart('g-api-err', 'API Server Errors (%)',
+        'Share of requests answered with 429 (throttled) or a 5xx error.', 'error_pct', '%', '#ef4444'),
+      makeChart('g-api-lat', 'API Server Latency (ms)',
+        'Average request duration. Watch and connect requests are left out.', 'latency_avg_ms', 'ms', '#f59e0b'),
+      makeChart('g-api-mem', 'API Server Memory (GiB)',
+        'Resident memory of the API server process.', 'memory_resident_bytes', 'GiB', '#0ea5e9', 1024 ** 3)
+    ];
   }
 
   private loadClusterSummary(): void {
@@ -447,6 +512,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     this.eventsUnavailable = false;
     this.updateClusterCharts(null);
     const range = this.dateRange ?? 'Last 30 minutes';
+    this.loadApiServer(range);
     forkJoin({
       inventory: this.api.inventoryClusters(),
       cluster: this.api.countCluster(this.selectedCluster, range),
@@ -835,7 +901,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
 
   /* ---------- Interactive hover & synchronized crosshair ---------- */
   private get allCharts(): TrendChart[] {
-    return [...this.trendCharts, this.restartsChart];
+    return [...this.trendCharts, ...this.apiServerCharts, this.restartsChart];
   }
 
   private applyHover(c: TrendChart, pct: number, time: string): void {
@@ -865,6 +931,10 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       c.hoverBig = `${val.toFixed(1)}%`;
       c.hoverRows = [{ label: 'Scope', value: 'Cluster-wide' }];
       c.hoverNote = 'Percent of cluster allocatable memory reported by the API.';
+    } else if (c.kind === 'api') {
+      c.hoverBig = `${val.toFixed(2)} ${c.unit}`;
+      c.hoverRows = [{ label: 'Scope', value: 'API server' }];
+      c.hoverNote = c.infoText;
     } else {
       const restarts = Math.round(val);
       c.hoverBig = '';

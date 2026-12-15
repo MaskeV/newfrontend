@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { PagedTable } from '../../../../../../services/paged-table';
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -153,7 +154,7 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
 @Component({
   selector: 'app-namespace-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './namespace-details.component.html',
   styleUrls: ['./namespace-details.component.css'],
 })
@@ -217,7 +218,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     () => !!this.logSearch.trim(),
     () => this.api.tableLogs(this.ns.cluster, this.ns.name, undefined, this.requestRange),
     () => this.api.tablePage('logs', { cluster: this.ns.cluster, namespace: this.ns.name }, this.requestRange, this.logPage, this.logSize),
-    rows => this.logs = asRows(rows).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']) })));
+    rows => this.logs = asRows(rows).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']), open: false, pod: String(r['pod'] || ''), container: String(r['container'] || ''), ns: String(r['namespace'] || ''), node: String(r['node'] || '') })));
   private get logSize(): number { return this.logItemsPerPage > 0 ? this.logItemsPerPage : 10; }
   get logTotal(): number { return (!!this.logSearch.trim()) ? this.filteredLogs.length : this.logTable.total; }
   gridLines = [0, 33.33, 66.66, 100];
@@ -497,7 +498,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   pvcs: { name: string; status: string; capacity: string; used: string; storageClass: string; age: string }[] = [];
   quotas: { name: string; type: string; used: string; hard: string }[] = [];
   events: { time: string; type: string; reason: string; message: string }[] = [];
-  logs: { time: string; msg: string }[] = [];
+  logs: { time: string; msg: string; container?: string; ns?: string; node?: string; pod?: string; open?: boolean; }[] = [];
 
   // PVCs pagination
   private _pvcSearch: string = '';

@@ -490,12 +490,18 @@
             <div style="max-height: 320px; overflow: auto;" *ngIf="logs.length">
                 <table class="data-table">
                     <thead>
-                        <tr><th>Timestamp</th><th>Log message</th></tr>
+                        <tr><th>Timestamp</th><th>Source</th><th>Log message</th></tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td>{{ l.timestamp }}</td>
-                            <td>{{ l.message }}</td>
+                            <td class="log-src">
+                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Pod: {{ l.pod }}</a>
+                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Container: {{ l.container }}</a>
+                                <a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">Namespace: {{ l.ns }}</a>
+                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }">Node: {{ l.node }}</a>
+                            </td>
+                            <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.message }}</div></td>
                         </tr>
                     </tbody>
                 </table>
