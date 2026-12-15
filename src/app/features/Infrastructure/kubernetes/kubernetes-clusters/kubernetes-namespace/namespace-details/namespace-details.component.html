@@ -52,7 +52,7 @@
 
                 <!-- Active points on vertical line (HTML overlays for perfect circular dots) -->
                 <ng-container *ngIf="c.hovered">
-                    <div *ngFor="let s of c.series; let idx = index" class="chart-active-dot" [hidden]="s.hoverVal === '-'"
+                    <div *ngFor="let s of c.series; let idx = index" class="chart-active-dot"
                         [class.pulse-dot]="idx === 0" [style.left.%]="c.hoverCursorX" [style.top.%]="s.hoverY"
                         [style.background]="s.color">
                     </div>
@@ -240,7 +240,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Workloads</h3>
-                        <p>Contains {{ wlTotal }} workloads.</p>
+                        <p>Contains {{ filteredWorkloads.length }} workloads.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -304,7 +304,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ wlStartIndex }} to {{ wlEndIndex }} of {{ wlTotal }} workloads
+                    Showing {{ wlStartIndex }} to {{ wlEndIndex }} of {{ filteredWorkloads.length }} workloads
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -336,7 +336,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Services</h3>
-                        <p>Contains {{ svcTotal }} services.</p>
+                        <p>Contains {{ filteredServices.length }} services.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -398,7 +398,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ svcStartIndex }} to {{ svcEndIndex }} of {{ svcTotal }} services
+                    Showing {{ svcStartIndex }} to {{ svcEndIndex }} of {{ filteredServices.length }} services
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -434,7 +434,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Persistent volume claims</h3>
-                        <p>Contains {{ pvcTotal }} persistent volume claims.</p>
+                        <p>Contains {{ filteredPvcs.length }} persistent volume claims.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -496,7 +496,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ pvcStartIndex }} to {{ pvcEndIndex }} of {{ pvcTotal }} persistent volume claims
+                    Showing {{ pvcStartIndex }} to {{ pvcEndIndex }} of {{ filteredPvcs.length }} persistent volume claims
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -529,7 +529,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Quotas</h3>
-                        <p>Contains {{ quotaTotal }} quota objects.</p>
+                        <p>Contains {{ filteredQuotas.length }} quota objects.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -587,7 +587,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ quotaStartIndex }} to {{ quotaEndIndex }} of {{ quotaTotal }} quota objects
+                    Showing {{ quotaStartIndex }} to {{ quotaEndIndex }} of {{ filteredQuotas.length }} quota objects
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -621,7 +621,7 @@
                         </svg></span>
                     <div class="p-tt">
                         <h3>Events</h3>
-                        <p>Contains {{ evTotal }} events.</p>
+                        <p>Contains {{ filteredEvents.length }} events.</p>
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
@@ -679,7 +679,7 @@
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ evTotal }} events
+                    Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
@@ -749,28 +749,23 @@
                 <table class="tbl xs logs">
                     <thead>
                         <tr>
-                            <th>Timestamp</th><th>Source</th>
+                            <th>Timestamp</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap">{{ l.time }}</td>
-                            <td class="log-src">
-                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Pod: {{ l.pod }}</a>
-                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Container: {{ l.container }}</a>
-                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: ns.cluster }">Node: {{ l.node }}</a>
-                            </td>
-                            <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
+                            <td class="code">{{ l.msg }}</td>
                         </tr>
-                        <tr *ngIf="!pagedLogs.length"><td colspan="3" class="k8s-empty">No logs found.</td></tr>
+                        <tr *ngIf="!pagedLogs.length"><td colspan="2" class="k8s-empty">No logs found.</td></tr>
                     </tbody>
                 </table>
             </div>
             <!-- Table Pagination Footer -->
             <div class="mrum-pagination-container">
                 <div class="mrum-showing-text">
-                    Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ logTotal }} logs
+                    Showing {{ logStartIndex }} to {{ logEndIndex }} of {{ filteredLogs.length }} logs
                 </div>
                 <div class="mrum-pagination-controls">
                     <div class="mrum-per-page">
