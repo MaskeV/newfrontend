@@ -6,6 +6,7 @@ import { ExportService, ExportColumn } from '../../../../../../services/export.s
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { K8sApiService, K8sDateRange, K8sTimeRange, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
+import { formatClock } from '../../../../../../services/k8s-data.util';
 
 interface ResourceMetric {
   title: string;
@@ -689,8 +690,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   }
 
   private formatChartTime(value: unknown): string {
-    const parsed = parseK8sTimeBucket(value);
-    return parsed ? parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '-';
+    return formatClock(value);
   }
 
   private formatDateTime(value: unknown): string {

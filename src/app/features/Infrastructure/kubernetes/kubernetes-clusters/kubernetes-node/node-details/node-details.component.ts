@@ -13,7 +13,7 @@ import {
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
-import { asRecord, asRows, axisTicks, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
+import { asRecord, asRows, axisTicks, formatClock, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -553,9 +553,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
       const chart: Chart = {
         title, icon, iconColor: color, max, unit, ticks,
         series: [{ name: title, color, area: true, data: values }],
-        timeLabels: rows.map((point: any) =>
-          parseK8sTimeBucket(point.time_bucket)?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) ?? '-'
-        ),
+        timeLabels: rows.map((point: any) => formatClock(point.time_bucket)),
         tooltipTimeLabels: rows.map((point: any) =>
           parseK8sTimeBucket(point.time_bucket)?.toLocaleString() ?? '-'
         )

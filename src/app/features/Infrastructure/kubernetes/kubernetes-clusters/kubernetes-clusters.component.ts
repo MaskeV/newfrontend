@@ -15,6 +15,7 @@ import {
   K8sWorkloadSummary,
   parseK8sTimeBucket
 } from '../../../../services/k8s-api.service';
+import { formatClock } from '../../../../services/k8s-data.util';
 
 /* ---------- Interfaces ---------- */
 interface Plot {
@@ -459,10 +460,9 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       const entries = points.flatMap(point => {
         const value = this.readNumber(point, [field]);
         if (value === null) return [];
-        const date = parseK8sTimeBucket(point.time_bucket);
         return [{
           value: value / divisor,
-          time: date ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '-'
+          time: formatClock(point.time_bucket)
         }];
       });
       const values = entries.map(entry => entry.value);
@@ -701,10 +701,9 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       const entries = points.flatMap((point: any) => {
         const field = fieldNames.find(name => typeof point?.[name] === 'number' && Number.isFinite(point[name]));
         if (!field) return [];
-        const date = parseK8sTimeBucket(point.time_bucket ?? point.timestamp);
         return [{
           value: point[field] as number,
-          time: date ? date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '-'
+          time: formatClock(point.time_bucket ?? point.timestamp)
         }];
       });
       const values = entries.map((entry: { value: number; time: string }) => entry.value);
