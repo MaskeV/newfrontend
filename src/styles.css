@@ -1224,3 +1224,20 @@ app-kubernetes-namespace .td-actions {
   justify-content: flex-start !important;
 }
 
+
+/* Kubernetes pages: form controls don't inherit the page font by default */
+app-kubernetes-clusters :is(select, option, input, button),
+app-kubernetes-namespace :is(select, option, input, button),
+app-kubernetes-node :is(select, option, input, button),
+app-kubernetes-workload :is(select, option, input, button),
+app-namespace-details :is(select, option, input, button),
+app-node-details :is(select, option, input, button),
+app-workload-details :is(select, option, input, button),
+app-pod-details :is(select, option, input, button),
+app-service-details :is(select, option, input, button) {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+/* Kubernetes log tables: one line until clicked */
+.log-msg { max-width: 60ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
+.log-msg.open { white-space: pre-wrap; word-break: break-word; }
+.log-src a, .log-src span { display: block; white-space: nowrap; cursor: pointer; }

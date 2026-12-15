@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -74,6 +75,7 @@ interface WorkloadEventRow {
 }
 
 interface WorkloadLogRow {
+  container: string; ns: string; node: string; open?: boolean;
   time: string;
   pod: string;
   stream: string;
@@ -83,7 +85,7 @@ interface WorkloadLogRow {
 @Component({
   selector: 'app-workload-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './workload-details.component.html',
   styleUrls: ['./workload-details.component.css'],
 })
@@ -640,7 +642,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const row = this.asRecord(value);
     return {
       time: this.formatDateTime(row['timestamp']),
-      pod: this.displayValue(row['pod']),
+      pod: String(row['pod'] || ''), container: String(row['container'] || ''),
+      ns: String(row['namespace'] || ''), node: String(row['node'] || ''),
       stream: this.displayValue(row['stream']),
       msg: this.displayValue(row['message']),
     };

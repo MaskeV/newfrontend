@@ -50,10 +50,6 @@
             </div>
         </section>
 
-        <p *ngIf="unavailableSections.length" role="status" class="data-unavailable">
-            Data unavailable for: {{ unavailableSections.join(', ') }}.
-        </p>
-
         <!-- Summary cards (Strictly in one line as in image) -->
         <section class="summary-cards">
             <div class="summary-card" [title]="'CPU Allocated: ' + cpuAllocated.value + ' ' + cpuAllocated.unit + ' (Usage ' + cpuAllocated.usagePct + '%)'">
@@ -66,7 +62,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">CPU (Requested)</div>
+                    <div class="summary-label">CPU (Requested)<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>CPU (Requested)</b><p>CPU requested by this pod's containers, with current usage as a percentage of it.</p></div></span></div>
                     <div class="summary-value">{{ cpuAllocated.value }} <span class="unit">{{ cpuAllocated.unit
                             }}</span></div>
                     <div class="summary-sub">Usage {{ cpuAllocated.usagePct ?? '-' }}%</div>
@@ -82,7 +78,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Memory (Requested)</div>
+                    <div class="summary-label">Memory (Requested)<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Memory (Requested)</b><p>Memory requested by this pod's containers, with current usage as a percentage of it.</p></div></span></div>
                     <div class="summary-value">{{ memAllocated.value }} <span class="unit">{{ memAllocated.unit
                             }}</span></div>
                     <div class="summary-sub">Usage {{ memAllocated.usagePct ?? '-' }}%</div>
@@ -100,7 +96,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Containers</div>
+                    <div class="summary-label">Containers<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Containers</b><p>Containers that are ready out of all containers in this pod.</p></div></span></div>
                     <div class="summary-value">{{ containersSummary.ready }} / {{ containersSummary.total }}</div>
                     <div class="summary-sub">{{ containersSummary.status }}</div>
                 </div>
@@ -117,7 +113,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Restarts</div>
+                    <div class="summary-label">Restarts<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Restarts</b><p>Container restarts in the selected time range.</p></div></span></div>
                     <div class="summary-value">{{ restarts.count }}</div>
                     <div class="summary-sub">{{ restarts.window }}</div>
                 </div>
@@ -132,7 +128,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Status</div>
+                    <div class="summary-label">Status<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Status</b><p>Current pod phase, such as Running or Pending.</p></div></span></div>
                     <div class="summary-value status-val">{{ status.state }}</div>
                     <div class="summary-sub">{{ status.detail }}</div>
                 </div>
@@ -149,7 +145,7 @@
                     </svg>
                 </div>
                 <div class="summary-body">
-                    <div class="summary-label">Node</div>
+                    <div class="summary-label">Node<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>Node</b><p>The node this pod is scheduled on, with its IP.</p></div></span></div>
                     <div class="summary-value node-val">{{ node.name }}</div>
                     <div class="summary-sub">{{ node.ip }}</div>
                 </div>
@@ -163,6 +159,15 @@
                     <h2>Resource analysis</h2>
                     <p class="section-subtitle">Pod resource usage over time, shown as a percentage of the selected request or limit when available.</p>
                 </div>
+                <div class="head-controls">
+                <label class="resource-aggregation-control">
+                    <span>View as</span>
+                    <select aria-label="View resource charts as" [(ngModel)]="viewAs" (ngModelChange)="onViewAsChange()">
+                        <option value="request">% of request</option>
+                        <option value="limit">% of limit</option>
+                        <option value="absolute">Absolute usage</option>
+                    </select>
+                </label>
                 <label class="resource-aggregation-control">
                     <span>Aggregation</span>
                     <select aria-label="Aggregation" [(ngModel)]="aggregation" (ngModelChange)="onAggregationChange()">
@@ -171,6 +176,7 @@
                         <option value="max">Maximum</option>
                     </select>
                 </label>
+                </div>
             </div>
 
             <div class="charts-row">
@@ -371,7 +377,7 @@
             <!-- Network I/O chart in filesystem usage row -->
             <div class="card donut-card chart-donut-card">
                 <div class="section-header small-header">
-                    <div class="chart-title"><span class="chart-icon net-i">▤</span> Network I/O (Mbps)</div>
+                    <div class="chart-title"><span class="chart-icon net-i">▤</span> Network I/O ({{ networkUnit }})</div>
                 </div>
                 <p *ngIf="networkIncoming.length === 0 && networkOutgoing.length === 0" class="data-unavailable">
                     Network chart data unavailable.
@@ -385,12 +391,12 @@
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #f97316;"></span>
                                 <span class="tooltip-metric">Incoming</span>
-                                <span class="tooltip-value">{{ chartHover.net.incoming }} Mbps</span>
+                                <span class="tooltip-value">{{ chartHover.net.incoming }} {{ networkUnit }}</span>
                             </div>
                             <div class="tooltip-row">
                                 <span class="tooltip-dot" style="background: #16a0ae;"></span>
                                 <span class="tooltip-metric">Outgoing</span>
-                                <span class="tooltip-value">{{ chartHover.net.outgoing }} Mbps</span>
+                                <span class="tooltip-value">{{ chartHover.net.outgoing }} {{ networkUnit }}</span>
                             </div>
                         </div>
 
@@ -420,8 +426,8 @@
                         <span *ngFor="let l of xLabels">{{ l }}</span>
                     </div>
                     <div class="chart-legend">
-                        <span class="legend-item"><i class="dot orange-dot"></i>Incoming (Mbps)</span>
-                        <span class="legend-item"><i class="dot teal-dot"></i>Outgoing (Mbps)</span>
+                        <span class="legend-item"><i class="dot orange-dot"></i>Incoming ({{ networkUnit }})</span>
+                        <span class="legend-item"><i class="dot teal-dot"></i>Outgoing ({{ networkUnit }})</span>
                     </div>
                 </div>
             </div>
@@ -740,34 +746,30 @@
                 </div>
                 <div class="logs-controls">
                     <label class="logs-select-label">Container</label>
-                    <select class="logs-select">
-                        <option>{{ logContainer }}</option>
+                    <select class="logs-select" aria-label="Filter by container" [(ngModel)]="logContainerFilter">
+                        <option *ngFor="let o of logContainerOptions" [value]="o">{{ o }}</option>
                     </select>
                     <input class="logs-search" placeholder="Search logs..." [(ngModel)]="logSearch"
                         (ngModelChange)="logPage = 1" />
-                    <button class="dropdown-btn small">▽ Filter by</button>
-                    <button class="run-query-btn">▷ Run query</button>
                 </div>
                 <div class="table-responsive">
                     <table class="data-table logs-table">
                         <thead>
                             <tr>
-                                <th>Timestamp</th><th>Source</th>
+                                <th>Timestamp</th><th>Container</th><th>Namespace</th>
                                 <th>Log message</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr *ngFor="let l of pagedLogs">
                                 <td class="muted">{{ l.timestamp }}</td>
-                            <td class="log-src">
-                                <span *ngIf="l.container">Container: {{ l.container }}</span>
-                                <a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">Namespace: {{ l.ns }}</a>
-                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }">Node: {{ l.node }}</a>
-                            </td>
+                            <td><a *ngIf="l.container" class="log-link" title="Show only this container" (click)="logContainerFilter = l.container">{{ l.container }}</a><span *ngIf="!l.container">-</span></td>
+                            <td><a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">{{ l.ns }}</a><span *ngIf="!l.ns">-</span></td>
+                            <td><a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }"></a><span *ngIf="!l.node">-</span></td>
                             <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.message }}</div></td>
                             </tr>
                             <tr *ngIf="logTotal === 0">
-                                <td colspan="3" class="empty-state">No log data available.</td>
+                                <td colspan="5" class="empty-state">No log data available.</td>
                             </tr>
                         </tbody>
                     </table>

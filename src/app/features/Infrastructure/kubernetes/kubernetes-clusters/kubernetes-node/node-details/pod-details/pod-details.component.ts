@@ -17,7 +17,7 @@ import {
 } from '../../../../../../../services/k8s-api.service';
 import {
   asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, MEM_ABSOLUTE_NAMES,
-  MEM_ABSOLUTE_PATTERN, niceMax, numberOf, readSeries, round, toMbps, toMiB, toMillicores
+  MEM_ABSOLUTE_PATTERN, niceMax, numberOf, readSeries, round, toMiB, toMillicores
 } from '../../../../../../../services/k8s-data.util';
 
 interface Container {
@@ -74,6 +74,14 @@ const bytes = (value: unknown, unit: 'MiB' | 'GiB' = 'MiB') => {
         return `${Number((value / divisor).toFixed(2))} ${unit}`;
       };
 
+/** Picks a readable unit, so small sizes don't show as "0 GiB". */
+const size = (value: number | null | undefined) => {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '-';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  const i = value > 0 ? Math.max(0, Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)))) : 0;
+  return `${Number((value / 1024 ** i).toFixed(2))} ${units[i]}`;
+};
+
 @Component({
   selector: 'app-pod-details',
   standalone: true,
@@ -116,18 +124,24 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   private get peSize(): number { return this.peItemsPerPage > 0 ? this.peItemsPerPage : 10; }
   get peTotal(): number { return (!!this.peSearch.trim()) ? this.filteredPodEvents.length : this.peTable.total; }
   private logTable = new PagedTable(
-    () => !!this.logSearch.trim(),
+    () => this.logFiltering,
     () => this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
     () => this.api.tablePage('logs', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.logPage, this.logSize),
     rows => this.logs = rows.map((row: any) => ({
-        timestamp: dash(row.timestamp), message: dash(row.message)
+        timestamp: dash(row.timestamp), message: dash(row.message), open: false,
+        container: row.container || '',
+        ns: row.namespace || this.podMeta.namespace || '',
+        // the log API has no node, but this pod runs on exactly one
+        node: this.node.name && this.node.name !== '-' ? this.node.name : ''
       })));
   private get logSize(): number { return this.logItemsPerPage > 0 ? this.logItemsPerPage : 10; }
-  get logTotal(): number { return (!!this.logSearch.trim()) ? this.filteredLogs.length : this.logTable.total; }
+  get logTotal(): number { return (this.logFiltering) ? this.filteredLogs.length : this.logTable.total; }
   breadcrumbs = ['Kubernetes', '', 'Namespaces', '', 'Pods'];
   podName = '';
   cluster = '';
   aggregation = 'none';
+  viewAs: 'request' | 'limit' | 'absolute' = 'request';
+  onViewAsChange(): void { this.onAggregationChange(); }
   unavailableSections: string[] = [];
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
@@ -292,7 +306,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.filesystemBreakdown = filesystemTotal > 0
         ? filesystemParts.map(part => ({
           label: part.label,
-          value: `${bytes(part.bytes, 'GiB')} (${format((part.bytes ?? 0) / filesystemTotal * 100, '%')})`,
+          value: `${size(part.bytes)} (${format((part.bytes ?? 0) / filesystemTotal * 100, '%')})`,
           pct: Math.max(0, Math.min(100, (part.bytes ?? 0) / filesystemTotal * 100)),
           color: part.color
         }))
@@ -318,7 +332,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
         }
       }
       this.filesystemCenter = filesystemTotal > 0
-        ? { value: bytes(filesystemTotal, 'GiB').replace(' GiB', ''), unit: 'GiB', pct: 'Used' }
+        ? { value: size(filesystemTotal).split(' ')[0], unit: size(filesystemTotal).split(' ')[1], pct: 'Used' }
         : this.filesystemBreakdown.length === 2 && this.filesystemBreakdown[0].label === 'Used'
           ? {
             value: '-',
@@ -349,15 +363,15 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
         const candidateBases: ('request' | 'limit')[] = selectedBasis
           ? [selectedBasis, selectedBasis === 'request' ? 'limit' : 'request']
           : ['request', 'limit'];
-        for (const candidate of candidateBases) {
+        for (const candidate of this.viewAs === 'absolute' ? [] : candidateBases) {
           const pct = readSeries(rows, [`${resource}_pct_of_${candidate}`]);
           if (pct.length) return { unit: '%', basis: candidate, points: pct };
         }
         return { unit, basis: null, points: readSeries(rows, names, pattern, scale) };
       };
-      const cpuUsage = usage('cpu', chart.cpuDefaultBasis, chart.cpuRequestCores, chart.cpuLimitCores,
+      const cpuUsage = usage('cpu', this.viewAs === 'absolute' ? null : this.viewAs, chart.cpuRequestCores, chart.cpuLimitCores,
         CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores');
-      const memUsage = usage('memory', chart.memoryDefaultBasis, chart.memoryRequestBytes, chart.memoryLimitBytes,
+      const memUsage = usage('memory', this.viewAs === 'absolute' ? null : this.viewAs, chart.memoryRequestBytes, chart.memoryLimitBytes,
         MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB');
       this.cpuUnit = cpuUsage.unit;
       this.memUnit = memUsage.unit;
@@ -365,8 +379,14 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.memBasisLabel = memUsage.basis ?? '';
       this.cpuUsageSeries = cpuUsage.points.map(p => round(p.value));
       this.memUsageSeries = memUsage.points.map(p => round(p.value));
-      this.networkIncoming = series('network_rx_bytes_per_sec').map(toMbps);
-      this.networkOutgoing = series('network_tx_bytes_per_sec').map(toMbps);
+      // pick Kbps/Mbps from the data, so small traffic doesn't round down to 0
+      const rxBits = series('network_rx_bytes_per_sec').map(v => v * 8);
+      const txBits = series('network_tx_bytes_per_sec').map(v => v * 8);
+      const peak = Math.max(0, ...rxBits, ...txBits);
+      const [netDiv, netUnit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
+      this.networkUnit = netUnit as string;
+      this.networkIncoming = rxBits.map(v => Number((v / (netDiv as number)).toFixed(3)));
+      this.networkOutgoing = txBits.map(v => Number((v / (netDiv as number)).toFixed(3)));
       this.xLabels = getK8sChartTickIndexes(points.length).map(index => formatClock(points[index].time_bucket));
       this.cpuRequestsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'request');
       this.cpuLimitsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'limit');
@@ -390,6 +410,22 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.processes = [];
       this.logContainer = dash(this.containers[0]?.name);
     });
+  }
+
+  placeTip(ev: MouseEvent): void {
+    const host = ev.currentTarget as HTMLElement;
+    const tip = host.querySelector('.tile-tip') as HTMLElement | null;
+    if (!tip) { return; }
+    const r = host.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, cx - 28));
+    let top = r.top - tip.offsetHeight - 10;
+    const below = top < 8;
+    if (below) { top = r.bottom + 10; }
+    tip.classList.toggle('below', below);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--ax', `${cx - left}px`);
   }
 
   onAggregationChange(): void {
@@ -500,6 +536,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   memYMax = 180;
   memYTicks = [0, 60, 120, 180];
 
+  networkUnit = 'Mbps';
   networkIncoming: number[] = [];
   networkOutgoing: number[] = [];
   networkYMax = 200;
@@ -570,8 +607,8 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     // Net incoming & outgoing interpolated
     const inVal = this.interpolateSeries(this.networkIncoming, pct);
     const outVal = this.interpolateSeries(this.networkOutgoing, pct);
-    this.chartHover.net.incoming = +(inVal.toFixed(1));
-    this.chartHover.net.outgoing = +(outVal.toFixed(1));
+    this.chartHover.net.incoming = +(inVal.toFixed(2));
+    this.chartHover.net.outgoing = +(outVal.toFixed(2));
     this.chartHover.net.incomingY = +(this.lineY(this.chartHover.net.incoming, this.networkYMax).toFixed(1));
     this.chartHover.net.outgoingY = +(this.lineY(this.chartHover.net.outgoing, this.networkYMax).toFixed(1));
   }
@@ -805,10 +842,17 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   private _logSearch: string = '';
   get logSearch(): string { return this._logSearch; }
   set logSearch(v: string) { this._logSearch = v; this._logPage = 1; this.logTable.load(); }
+  private _logContainerFilter = 'All';
+  get logContainerFilter(): string { return this._logContainerFilter; }
+  set logContainerFilter(v: string) { this._logContainerFilter = v; this._logPage = 1; this.logTable.load(); }
+  get logContainerOptions(): string[] { return ['All', ...this.containers.map(c => String(c.name))]; }
+  get logFiltering(): boolean { return !!this.logSearch.trim() || this._logContainerFilter !== 'All'; }
+
   get filteredLogs() {
     const q = this.logSearch.trim().toLowerCase();
-    if (!q) return this.logs;
-    return this.logs.filter(l =>
+    const byContainer = this._logContainerFilter === 'All' ? this.logs : this.logs.filter(l => l.container === this._logContainerFilter);
+    if (!q) return byContainer;
+    return byContainer.filter(l =>
       l.timestamp.toLowerCase().includes(q) ||
       l.message.toLowerCase().includes(q)
     );
@@ -816,10 +860,10 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   logItemsPerPage = 10;
   private _logPage: number = 1;
   get logPage(): number { return this._logPage; }
-  set logPage(v: number) { this._logPage = v; if (!(!!this.logSearch.trim())) this.logTable.load(); }
+  set logPage(v: number) { this._logPage = v; if (!(this.logFiltering)) this.logTable.load(); }
   get totalLogPages(): number { return Math.max(1, Math.ceil(this.logTotal / (this.logItemsPerPage || 10))); }
   get pagedLogs() {
-    if (!(!!this.logSearch.trim())) return this.filteredLogs;   // already one server page
+    if (!(this.logFiltering)) return this.filteredLogs;   // already one server page
     const ps = this.logItemsPerPage && this.logItemsPerPage > 0 ? this.logItemsPerPage : 10;
     return this.filteredLogs.slice((this.logPage - 1) * ps, this.logPage * ps);
   }
@@ -869,9 +913,13 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   conicGradient(segments: DonutSegment[]): string {
     if (!segments.length) return 'conic-gradient(#e2e8f0 0% 100%)';
     let acc = 0;
-    const parts = segments.map(s => {
+    // keep very small slices visible; the legend still shows the real percentage
+    const widths = segments.map(s => s.pct > 0 ? Math.max(s.pct, 1.5) : 0);
+    const sum = widths.reduce((a, b) => a + b, 0);
+    const scale = sum > 100 ? 100 / sum : 1;
+    const parts = segments.map((s, i) => {
       const start = acc;
-      acc += s.pct;
+      acc += widths[i] * scale;
       return `${s.color} ${start}% ${acc}%`;
     });
     return `conic-gradient(${parts.join(', ')})`;

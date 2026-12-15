@@ -697,22 +697,24 @@
                 <table class="compact">
                     <thead>
                         <tr>
-                            <th class="col-timestamp">Timestamp</th>
+                            <th class="col-timestamp">Timestamp</th><th>Source</th>
                             <th class="col-log-msg">Log message</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap col-timestamp">{{ l.time }}</td>
-                            <td class="code-msg col-log-msg" [title]="l.msg">
-                                <span class="log-level-tag">{{ l.stream }}</span>
-                                <span>{{ l.pod }}</span>
-                                {{ l.msg }}
+                            <td class="log-src">
+                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Pod: {{ l.pod }}</a>
+                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Container: {{ l.container }}</a>
+                                <a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">Namespace: {{ l.ns }}</a>
+                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }">Node: {{ l.node }}</a>
                             </td>
+                            <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
                         </tr>
-                        <tr *ngIf="logsUnavailable"><td colspan="2" class="empty-state">Log data is unavailable.</td></tr>
+                        <tr *ngIf="logsUnavailable"><td colspan="3" class="empty-state">Log data is unavailable.</td></tr>
                         <tr *ngIf="!logsUnavailable && pagedLogs.length === 0">
-                            <td colspan="2" class="empty-state">No logs found matching your filter.</td>
+                            <td colspan="3" class="empty-state">No logs found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>
@@ -1035,22 +1037,24 @@
                 <table class="compact full-width-table">
                     <thead>
                         <tr>
-                            <th style="width: 170px;">Timestamp</th>
+                            <th style="width: 170px;">Timestamp</th><th>Source</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap">{{ l.time }}</td>
-                            <td class="code-msg full" [title]="l.msg">
-                                <span class="log-level-tag">{{ l.stream }}</span>
-                                <span>{{ l.pod }}</span>
-                                {{ l.msg }}
+                            <td class="log-src">
+                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Pod: {{ l.pod }}</a>
+                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: cluster }">Container: {{ l.container }}</a>
+                                <a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">Namespace: {{ l.ns }}</a>
+                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }">Node: {{ l.node }}</a>
                             </td>
+                            <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
                         </tr>
-                        <tr *ngIf="logsUnavailable"><td colspan="2" class="empty-state">Log data is unavailable.</td></tr>
+                        <tr *ngIf="logsUnavailable"><td colspan="3" class="empty-state">Log data is unavailable.</td></tr>
                         <tr *ngIf="!logsUnavailable && pagedLogs.length === 0">
-                            <td colspan="2" class="empty-state">No logs found matching your filter.</td>
+                            <td colspan="3" class="empty-state">No logs found matching your filter.</td>
                         </tr>
                     </tbody>
                 </table>

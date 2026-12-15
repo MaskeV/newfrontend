@@ -1,3 +1,4 @@
+import { RouterLink } from '@angular/router';
 import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -152,7 +153,7 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
 @Component({
   selector: 'app-namespace-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './namespace-details.component.html',
   styleUrls: ['./namespace-details.component.css'],
 })
@@ -419,7 +420,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   pvcs: { name: string; status: string; capacity: string; used: string; storageClass: string; age: string }[] = [];
   quotas: { name: string; type: string; used: string; hard: string }[] = [];
   events: { time: string; type: string; reason: string; message: string }[] = [];
-  logs: { time: string; msg: string }[] = [];
+  logs: { time: string; msg: string; open?: boolean; pod: string; container: string; ns: string; node: string }[] = [];
 
   // PVCs pagination
   pvcSearch = '';
@@ -887,7 +888,8 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     this.events = asRows(data.events).map(r => ({
       time: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
     }));
-    this.logs = asRows(data.logs).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']) }));
+    this.logs = asRows(data.logs).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']), open: false,
+      pod: String(r['pod'] || ''), container: String(r['container'] || ''), ns: String(r['namespace'] || ''), node: String(r['node'] || '') }));
     this.wlPage = this.svcPage = this.pvcPage = this.quotaPage = this.evPage = this.logPage = 1;
 
     this.buildStats(workloadRows, data);

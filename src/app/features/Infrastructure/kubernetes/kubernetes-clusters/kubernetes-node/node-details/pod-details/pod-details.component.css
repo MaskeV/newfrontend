@@ -1224,3 +1224,22 @@ button, input, select, textarea {
         width: 100%;
     }
 }
+.head-controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.resource-aggregation-control select, .logs-select, .logs-search { font-size: 12px; font-family: inherit; }
+.resource-aggregation-control select { min-width: 130px; }
+
+/* info tips, same as cluster overview */
+.info-wrap { position: relative; display: inline-flex; align-items: center; cursor: pointer; margin-left: 6px; color: #94a3b8; font-size: 12px; }
+.tile-tip { position: fixed; left: 0; top: 0; z-index: 10000; width: max-content; max-width: 250px; padding: 10px 12px;
+  background: #111827; color: #e5e7eb; border-radius: 8px; font-size: 11px; font-weight: 400; line-height: 1.4; text-align: left;
+  text-transform: none; letter-spacing: 0; white-space: normal; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
+  visibility: hidden; opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
+.info-wrap:hover .tile-tip { visibility: visible; opacity: 1; }
+.tile-tip::after { content: ''; position: absolute; left: var(--ax, 24px); bottom: -5px; margin-left: -5px;
+  border-left: 5px solid transparent; border-right: 5px solid transparent; border-top: 5px solid #111827; }
+.tile-tip.below::after { bottom: auto; top: -5px; border-top: 0; border-bottom: 5px solid #111827; }
+.tile-tip b { display: block; color: #fff; font-size: 12px; font-weight: 700; margin-bottom: 4px; }
+.tile-tip p { margin: 0; }
+
+.log-link { color: #2563eb; cursor: pointer; text-decoration: none; }
+.log-link:hover { text-decoration: underline; }

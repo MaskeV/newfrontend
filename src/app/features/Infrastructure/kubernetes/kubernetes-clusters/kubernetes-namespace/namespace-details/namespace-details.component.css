@@ -1618,3 +1618,6 @@ button, input, select, textarea {
     color: #1e293b;
     cursor: pointer;
 }
+/* let summary cards grow and wrap, so long pod summaries don't hide the number */
+.stats { flex-wrap: wrap; overflow-x: visible; }
+.stat { flex: 1 1 170px; height: auto; min-height: 80px; }

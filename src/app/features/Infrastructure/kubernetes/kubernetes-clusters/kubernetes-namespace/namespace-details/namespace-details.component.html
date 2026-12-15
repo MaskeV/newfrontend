@@ -749,16 +749,21 @@
                 <table class="tbl xs logs">
                     <thead>
                         <tr>
-                            <th>Timestamp</th>
+                            <th>Timestamp</th><th>Source</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap">{{ l.time }}</td>
-                            <td class="code">{{ l.msg }}</td>
+                            <td class="log-src">
+                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Pod: {{ l.pod }}</a>
+                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Container: {{ l.container }}</a>
+                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: ns.cluster }">Node: {{ l.node }}</a>
+                            </td>
+                            <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
                         </tr>
-                        <tr *ngIf="!pagedLogs.length"><td colspan="2" class="k8s-empty">No logs found.</td></tr>
+                        <tr *ngIf="!pagedLogs.length"><td colspan="3" class="k8s-empty">No logs found.</td></tr>
                     </tbody>
                 </table>
             </div>
