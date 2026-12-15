@@ -105,3 +105,10 @@ export function niceMax(values: number[], floor = 0): number {
 }
 
 export const axisTicks = (max: number) => [0, 1, 2, 3].map(i => round(max * i / 3));
+/** Drops trailing chart buckets with no data (all null or 0), e.g. the newest bucket still filling up. */
+export const trimTrailingEmpty = <T extends Record<string, any>>(rows: T[]): T[] => {
+  const out = [...rows];
+  const empty = (r: T) => Object.entries(r).every(([k, v]) => k === 'time_bucket' || v === null || v === undefined || v === 0);
+  while (out.length > 1 && empty(out[out.length - 1])) out.pop();
+  return out;
+};

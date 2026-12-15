@@ -87,7 +87,8 @@
                 </ng-container>
             </div>
             <div class="kpi-body">
-                <div class="kpi-label">{{ k.label }}</div>
+                <div class="kpi-label">{{ k.label }}<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>{{ k.label }}</b><p>{{ k.tip }}</p>
+                    <table class="tip-table" *ngIf="k.tipRows?.length"><tr *ngFor="let r of k.tipRows"><td>{{ r.name }}</td><td>{{ r.status }}</td><td [class.tip-bad]="!r.healthy">{{ r.healthy ? 'Healthy' : 'Unhealthy' }}</td></tr></table></div></span></div>
                 <div class="kpi-value" [class.danger]="k.danger">{{ k.value }}</div>
                 <div class="kpi-sub">{{ k.sub }}</div>
             </div>

@@ -307,7 +307,7 @@
         <section class="donuts-row">
             <div class="card donut-card">
                 <div class="section-header small-header">
-                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Breakdown</div>
+                    <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage Breakdown</div>
                 </div>
                 <div class="donut-body">
                     <p *ngIf="cpuBreakdown.length === 0" class="data-unavailable">CPU breakdown is unavailable.</p>
@@ -333,7 +333,7 @@
                     <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Breakdown</div>
                 </div>
                 <div class="donut-body">
-                    <p *ngIf="memBreakdown.length === 0" class="data-unavailable">Memory breakdown is unavailable.</p>
+                    <p *ngIf="memBreakdown.length === 0" class="data-unavailable">Memory Usage breakdown is unavailable.</p>
                     <div class="donut" [style.background]="conicGradient(memBreakdown)" [title]="memBreakdownTitle">
                         <div class="donut-hole">
                             <div class="donut-center-value">{{ memBreakdownCenter.value }}</div>
@@ -765,7 +765,6 @@
                                 <td class="muted">{{ l.timestamp }}</td>
                             <td><a *ngIf="l.container" class="log-link" title="Show only this container" (click)="logContainerFilter = l.container">{{ l.container }}</a><span *ngIf="!l.container">-</span></td>
                             <td><a *ngIf="l.ns" [routerLink]="['/namespace-details']" [queryParams]="{ namespace: l.ns, name: l.ns, cluster: cluster }">{{ l.ns }}</a><span *ngIf="!l.ns">-</span></td>
-                            <td><a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: cluster }"></a><span *ngIf="!l.node">-</span></td>
                             <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.message }}</div></td>
                             </tr>
                             <tr *ngIf="logTotal === 0">

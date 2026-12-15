@@ -179,7 +179,7 @@
                 </svg>
             </div>
             <div class="stat-tx">
-                <span class="stat-l">{{ s.label }}</span>
+                <span class="stat-l">{{ s.label }}<span class="info-wrap" (mouseenter)="placeTip($event)">&#9432;<div class="tile-tip"><b>{{ s.label }}</b><p>{{ statTip(s.label) }}</p></div></span></span>
                 <strong>{{ s.value }}</strong>
                 <span class="stat-s" [class.muted]="!s.ok">
                     <ng-container *ngIf="s.ok"><ng-container *ngTemplateOutlet="ok"></ng-container></ng-container>
@@ -715,6 +715,12 @@
                     </div>
                 </div>
                 <div style="display: flex; align-items: center; gap: 8px;">
+                    <select class="log-filter" aria-label="Filter by pod" [(ngModel)]="logPodFilter" (ngModelChange)="logPage = 1">
+                        <option *ngFor="let o of logPodOptions" [value]="o">{{ o === 'All' ? 'All pods' : o }}</option>
+                    </select>
+                    <select class="log-filter" aria-label="Filter by container" [(ngModel)]="logContainerFilter" (ngModelChange)="logPage = 1">
+                        <option *ngFor="let o of logContainerOptions" [value]="o">{{ o === 'All' ? 'All containers' : o }}</option>
+                    </select>
                     <div class="k8s-table-search">
                         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
                             <circle cx="11" cy="11" r="7" />
@@ -749,21 +755,18 @@
                 <table class="tbl xs logs">
                     <thead>
                         <tr>
-                            <th>Timestamp</th><th>Source</th>
+                            <th>Timestamp</th><th>Pod</th><th>Container</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr *ngFor="let l of pagedLogs">
                             <td class="nowrap">{{ l.time }}</td>
-                            <td class="log-src">
-                                <a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Pod: {{ l.pod }}</a>
-                                <a *ngIf="l.container" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">Container: {{ l.container }}</a>
-                                <a *ngIf="l.node" [routerLink]="['/node-details']" [queryParams]="{ name: l.node, cluster: ns.cluster }">Node: {{ l.node }}</a>
-                            </td>
+                            <td><a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">{{ l.pod }}</a><span *ngIf="!l.pod">-</span></td>
+                            <td><a *ngIf="l.container" class="log-link" title="Show only this container" (click)="logContainerFilter = l.container; logPage = 1">{{ l.container }}</a><span *ngIf="!l.container">-</span></td>
                             <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
                         </tr>
-                        <tr *ngIf="!pagedLogs.length"><td colspan="3" class="k8s-empty">No logs found.</td></tr>
+                        <tr *ngIf="!pagedLogs.length"><td colspan="4" class="k8s-empty">No logs found.</td></tr>
                     </tbody>
                 </table>
             </div>

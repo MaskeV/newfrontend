@@ -13,7 +13,7 @@ import {
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
-import { asRecord, asRows, axisTicks, formatClock, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
+import { trimTrailingEmpty, asRecord, asRows, axisTicks, formatClock, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -28,6 +28,7 @@ interface Series {
   hoverY?: number;
 }
 interface Chart {
+  integer?: boolean;   // counts: whole-number axis and tooltip
   title: string;
   icon: string;
   iconColor: string;
@@ -471,13 +472,26 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
         kubelet: dash(details.version),
         podCount: typeof podStats.running === 'number' ? podStats.running : null
       };
+      // healthy = Ready is True, and every other condition is not True
+      const condRows = ((data.conditions || []) as any[]).map(row => {
+        const name = dash(row.name ?? row.type), status = dash(row.status);
+        const healthy = name === 'Ready' ? status === 'True' : status !== 'True';
+        return { name, status: status === '-' ? 'Not reported' : status, healthy };
+      });
+      const badCount = condRows.filter(r => !r.healthy).length;
+      const cond = {
+        value: condRows.length === 0 ? '-' : badCount === 0 ? 'Healthy' : `${badCount} Unhealthy`,
+        sub: condRows.length === 0 ? 'No conditions reported' : `${condRows.length - badCount} of ${condRows.length} conditions OK`,
+        tone: badCount === 0 ? 'tone-green' : 'tone-red',
+        bad: badCount, rows: condRows
+      };
       this.kpis = [
-        { icon: 'cpu', label: 'CPU (Allocatable)', value: this.format(cpu.allocatableCores, ' Cores'), sub: `Usage ${this.format(cpu.usagePctOfAllocatable, '%')}`, tone: 'tone-blue' },
-        { icon: 'memory', label: 'Memory (Allocatable)', value: this.bytes(memory.allocatableBytes), sub: `Usage ${this.format(memory.usagePctOfAllocatable, '%')}`, tone: 'tone-purple' },
-        { icon: 'pods', label: 'Pods', value: `${dash(podStats.running)} / ${dash(podStats.allocatable)}`, sub: 'Running / Allocatable', tone: 'tone-blue' },
-        { icon: 'network', label: 'Restarts', value: dash(details.restarts?.total), sub: 'Collected container restarts', tone: 'tone-orange' },
-        { icon: 'disk', label: 'Disk Usage (Root)', value: this.format(filesystem.usedPct, '%'), sub: `${this.bytes(filesystem.usedBytes)} / ${this.bytes(filesystem.capacityBytes)}`, tone: 'tone-blue' },
-        { icon: 'check', label: 'Node Conditions', value: this.formatCount(data.conditions), sub: 'Reported conditions', tone: 'tone-green' }
+        { icon: 'cpu', tip: 'CPU this node can allocate to pods, with current usage as a percentage of it.', label: 'CPU (Allocatable)', value: this.format(cpu.allocatableCores, ' Cores'), sub: `Usage ${this.format(cpu.usagePctOfAllocatable, '%')}`, tone: 'tone-blue' },
+        { icon: 'memory', tip: 'Memory this node can allocate to pods, with current usage as a percentage of it.', label: 'Memory (Allocatable)', value: this.bytes(memory.allocatableBytes), sub: `Usage ${this.format(memory.usagePctOfAllocatable, '%')}`, tone: 'tone-purple' },
+        { icon: 'pods', tip: 'Running pods out of the number of pods this node can hold.', label: 'Pods', value: `${dash(podStats.running)} / ${dash(podStats.allocatable)}`, sub: 'Running / Allocatable', tone: 'tone-blue' },
+        { icon: 'network', tip: 'Container restarts collected for pods on this node in the selected range.', label: 'Restarts', value: dash(details.restarts?.total), sub: 'Collected container restarts', tone: 'tone-orange' },
+        { icon: 'disk', tip: 'Root filesystem used on this node, as a percentage and in bytes.', label: 'Disk Usage (Root)', value: this.format(filesystem.usedPct, '%'), sub: `${this.bytes(filesystem.usedBytes)} / ${this.bytes(filesystem.capacityBytes)}`, tone: 'tone-blue' },
+        { icon: 'check', label: 'Node Conditions', value: cond.value, sub: cond.sub, tone: cond.tone, danger: cond.bad > 0, tip: 'Health of this node by condition. Ready should be True; the pressure and unavailable conditions should be False.', tipRows: cond.rows }
       ];
       this.conditions = (data.conditions || []).map((row: any) => ({
         name: dash(row.name ?? row.type),
@@ -487,6 +501,22 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
       this.charts = this.buildCharts(data.chart);
       this.donuts = this.buildDonuts(cpu, memory, filesystem);
     });
+  }
+
+  placeTip(ev: MouseEvent): void {
+    const host = ev.currentTarget as HTMLElement;
+    const tip = host.querySelector('.tile-tip') as HTMLElement | null;
+    if (!tip) { return; }
+    const r = host.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, cx - 28));
+    let top = r.top - tip.offsetHeight - 10;
+    const below = top < 8;
+    if (below) { top = r.bottom + 10; }
+    tip.classList.toggle('below', below);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--ax', `${cx - left}px`);
   }
 
   private loadPods(): void {
@@ -543,15 +573,15 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
 
   private buildCharts(response: any): Chart[] {
     const payload = asRecord(asRecord(response)['serviceResponse'] ?? response);
-    const points = asRows(payload['series']);
-    const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1): Chart | null => {
+    const points = trimTrailingEmpty(asRows(payload['series']));
+    const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1, integer = false): Chart | null => {
       const rows = points.filter((point: any) => typeof point[field] === 'number');
       if (!rows.length) return null;
       const values = rows.map((point: any) => point[field] / scale);
-      const max = unit === ' %' ? 100 : Math.max(1, Math.ceil(Math.max(...values) / 4) * 4);
+      const max = unit === ' %' ? 100 : integer ? Math.max(3, Math.ceil(Math.max(...values) / 3) * 3) : Math.max(1, Math.ceil(Math.max(...values) / 4) * 4);
       const ticks = [0, max / 3, 2 * max / 3, max];
       const chart: Chart = {
-        title, icon, iconColor: color, max, unit, ticks,
+        title, icon, iconColor: color, max, unit, ticks, integer,
         series: [{ name: title, color, area: true, data: values }],
         timeLabels: rows.map((point: any) => formatClock(point.time_bucket)),
         tooltipTimeLabels: rows.map((point: any) =>
@@ -564,7 +594,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     const charts = [
       make('CPU Usage (% of allocatable)', 'cpu', '#1d8fe1', 'cpu_pct_of_allocatable', ' %'),
       make('Memory Usage (% of allocatable)', 'memory', '#12b76a', 'memory_pct_of_allocatable', ' %'),
-      make('Pods', 'pods', '#7c3aed', 'pods', '', 1),
+      make('Pods', 'pods', '#7c3aed', 'pods', '', 1, true),
       make('Network receive (MiB/s)', 'network', '#f97316', 'network_rx_bytes_per_sec', '', 1024 ** 2),
       make('Filesystem Usage (% used)', 'disk', '#3b82f6', 'filesystem_used_pct', ' %')
     ];
@@ -709,7 +739,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
           const fraction = idxFloat - idxLow;
           val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
         }
-        s.hoverVal = +(val.toFixed(1));
+        s.hoverVal = c.integer ? Math.round(val) : +(val.toFixed(1));
         s.hoverY = Math.max(6, Math.min(120, +((118 - (s.hoverVal / c.max) * 110).toFixed(1))));
       });
     });

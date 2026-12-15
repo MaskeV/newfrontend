@@ -8,7 +8,7 @@ import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { getK8sChartTickIndexes, K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../services/k8s-api.service';
 import {
-  asRecord, asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
+  trimTrailingEmpty, asRecord, asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
   MEM_ABSOLUTE_PATTERN, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round, textOf, TimedValue, toMbps, toMiB,
   toMillicores,
 } from '../../../../../../services/k8s-data.util';
@@ -570,11 +570,45 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   logSearch = '';
   get filteredLogs() {
     const q = this.logSearch.trim().toLowerCase();
-    if (!q) return this.logs;
-    return this.logs.filter(l => l.time.toLowerCase().includes(q) || l.msg.toLowerCase().includes(q));
+    const rows = this.logs.filter(l =>
+      (this.logPodFilter === 'All' || l.pod === this.logPodFilter) &&
+      (this.logContainerFilter === 'All' || l.container === this.logContainerFilter));
+    if (!q) return rows;
+    return rows.filter(l => l.time.toLowerCase().includes(q) || l.msg.toLowerCase().includes(q));
   }
   logItemsPerPage = 10;
   logPage = 1;
+  logPodFilter = 'All';
+  logContainerFilter = 'All';
+  get logPodOptions(): string[] { return ['All', ...new Set(this.logs.map(l => l.pod).filter(Boolean))]; }
+  get logContainerOptions(): string[] { return ['All', ...new Set(this.logs.map(l => l.container).filter(Boolean))]; }
+
+  private readonly statTips: Record<string, string> = {
+    'Total Pods': 'Running pods out of all pods in this namespace, with a breakdown by phase.',
+    'Deployments': 'Deployments in this namespace and how many are fully available.',
+    'StatefulSets': 'StatefulSets in this namespace and how many are fully ready.',
+    'DaemonSets': 'DaemonSets in this namespace and how many are fully scheduled.',
+    'Jobs / CronJobs': 'Jobs and CronJobs in this namespace, and how many have completed.',
+    'Services': 'Kubernetes Service objects in this namespace, by type.',
+    'Persistent Volume Claims': 'Storage claims in this namespace and how many are bound to a volume.'
+  };
+  statTip(label: string): string { return this.statTips[label] ?? label; }
+
+  placeTip(ev: MouseEvent): void {
+    const host = ev.currentTarget as HTMLElement;
+    const tip = host.querySelector('.tile-tip') as HTMLElement | null;
+    if (!tip) { return; }
+    const r = host.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(window.innerWidth - tip.offsetWidth - 8, cx - 28));
+    let top = r.top - tip.offsetHeight - 10;
+    const below = top < 8;
+    if (below) { top = r.bottom + 10; }
+    tip.classList.toggle('below', below);
+    tip.style.left = `${left}px`;
+    tip.style.top = `${top}px`;
+    tip.style.setProperty('--ax', `${cx - left}px`);
+  }
 
   get logTotalPages(): number {
     return Math.max(1, Math.ceil(this.filteredLogs.length / (this.logItemsPerPage || 10)));
@@ -933,7 +967,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
 
   private buildCharts(chart: Rec): void {
     this.chartData = chart;
-    const points = asRows(chart['series']);
+    const points = trimTrailingEmpty(asRows(chart['series']));
     const usage = (title: string, icon: string, color: string, line: string, label: string, pctName: string,
       names: string[], pattern: RegExp, scale: (v: number, key: string) => number, unit: string,
       usageKey: string, request: [string, string], limit: [string, string], factor: number) => {
@@ -971,9 +1005,15 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       { name: 'Desired pods', color: '#9b3cf0', points: readSeries(points, ['pods_desired', 'desired_pods']) },
       { name: 'Running pods', color: '#1fc3e6', points: readSeries(points, ['pods_running', 'running_pods'], /^(pod_count|pods)$/i) },
     ]);
-    this.netChart = makeChart('Network I/O', 'network', '#1e88e5', 'Mbps', [
-      { name: 'Incoming', color: '#f59e0b', points: readSeries(points, ['network_rx_bytes_per_sec'], undefined, toMbps) },
-      { name: 'Outgoing', color: '#2f80ed', points: readSeries(points, ['network_tx_bytes_per_sec'], undefined, toMbps) },
+    // pick bps/Kbps/Mbps from the data, so small traffic doesn't round down to 0
+    const bits = (field: string) => readSeries(points, [field], undefined, v => v * 8);
+    const rxBits = bits('network_rx_bytes_per_sec'), txBits = bits('network_tx_bytes_per_sec');
+    const peak = Math.max(0, ...rxBits.map(p => p.value), ...txBits.map(p => p.value));
+    const [netDiv, netUnit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
+    const scaled = (rows: TimedValue[]) => rows.map(p => ({ ...p, value: Number((p.value / (netDiv as number)).toFixed(3)) }));
+    this.netChart = makeChart('Network I/O', 'network', '#1e88e5', netUnit as string, [
+      { name: 'Incoming', color: '#f59e0b', points: scaled(rxBits) },
+      { name: 'Outgoing', color: '#2f80ed', points: scaled(txBits) },
     ]);
   }
 
@@ -1104,7 +1144,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
         const fraction = idxFloat - idxLow;
         val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
       }
-      s.hoverVal = c.unit ? +(val.toFixed(1)) : (val >= 10 ? Math.round(val) : +(val.toFixed(1)));
+      s.hoverVal = /bps$/.test(c.unit ?? '') ? +(val.toFixed(2)) : c.unit ? +(val.toFixed(1)) : (val >= 10 ? Math.round(val) : +(val.toFixed(1)));
       if (!Number.isFinite(val)) s.hoverVal = '-';
       const max = s.max || 100;
       s.hoverY = Math.max(3, Math.min(97, +((100 - Math.min(Math.max(val / max, 0), 1) * 100).toFixed(1))));
