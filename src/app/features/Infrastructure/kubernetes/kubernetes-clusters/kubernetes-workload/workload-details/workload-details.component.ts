@@ -70,7 +70,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   breadcrumbs: string[] = ['Kubernetes', 'Cluster', 'Namespaces', 'Namespace', 'Workloads', 'Workload'];
   cluster = '';
   aggregation = 'none';
-  viewAs: 'request' | 'limit' | 'absolute' = 'request';
+  viewAs: 'request' | 'limit' | 'absolute' = 'absolute';
   loading = true;
   loadError = '';
   timeRange = 'Last 30 minutes';
@@ -139,8 +139,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   ];
 
   usageCharts: K8sChartCard[] = [
-    this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
-    this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
+    this.emptyUsageChart('CPU Usage (mCores)', 'cpu', '#0ea5e9'),
+    this.emptyUsageChart('Memory Usage (MiB)', 'memory', '#16a34a'),
   ];
 
   resourceMetrics: ResourceMetric[] = [];
@@ -280,8 +280,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
       { label: 'Workload Status', value: '-', icon: 'check', tone: 'tone-green', sub: 'Unavailable', danger: false },
     ];
     this.usageCharts = [
-      this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
-      this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
+      this.emptyUsageChart('CPU Usage (mCores)', 'cpu', '#0ea5e9'),
+      this.emptyUsageChart('Memory Usage (MiB)', 'memory', '#16a34a'),
     ];
     this.netChart = this.emptyUsageChart('Network I/O', 'network', '#2f80ed');
     this.pods = [];

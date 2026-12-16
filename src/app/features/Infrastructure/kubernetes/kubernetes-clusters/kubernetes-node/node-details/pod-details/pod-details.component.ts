@@ -141,7 +141,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   podName = '';
   cluster = '';
   aggregation = 'none';
-  viewAs: 'request' | 'limit' | 'absolute' = 'request';
+  viewAs: 'request' | 'limit' | 'absolute' = 'absolute';
   onViewAsChange(): void { this.onAggregationChange(); }
   unavailableSections: string[] = [];
   private dateRange: K8sDateRange | null = null;

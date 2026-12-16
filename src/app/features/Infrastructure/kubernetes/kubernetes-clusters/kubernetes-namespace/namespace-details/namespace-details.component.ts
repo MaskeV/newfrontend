@@ -114,7 +114,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   memChart: K8sChartCard = emptyChart('Memory Usage', 'memory', '#22a45d');
   podsChart: K8sChartCard = emptyChart('Pods', 'cube', '#8b3ff0');
   netChart: K8sChartCard = emptyChart('Network I/O', 'network', '#1e88e5');
-  resourceView: 'request' | 'limit' | 'absolute' = 'request';
+  resourceView: 'request' | 'limit' | 'absolute' = 'absolute';
   aggregation = 'none';
   private chartData: Rec = {};
   private chartRange: K8sTimeRange = 'Last 30 minutes';
