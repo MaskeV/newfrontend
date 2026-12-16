@@ -76,7 +76,6 @@ describe('WorkloadDetailsComponent', () => {
         memoryBytes: 1048576
       }])),
       tableWorkloadServices: jest.fn().mockReturnValue(of([])),
-      tableWorkloadEvents: jest.fn().mockReturnValue(of([])),
       tableWorkloadLogs: jest.fn().mockReturnValue(of([{
         timestamp: '202501011200',
         pod: 'payments-api-123',
@@ -137,8 +136,6 @@ describe('WorkloadDetailsComponent', () => {
     expect(component.kpis.find(kpi => kpi.label === 'CPU Usage (avg)')?.value).toBe('125 mCores');
     expect(component.pods[0].name).toBe('payments-api-123');
     expect(component.logs[0].stream).toBe('stderr');
-    expect(component.eventsUnavailable).toBe(false);
-    expect(component.events).toEqual([]);
     expect(component.usageCharts[0].series[0].data).toEqual([25]);
     expect(component.netChart.series[0].data[0]).toBe(0.008);
     expect(component.netChart.maxValue).toBeCloseTo(0.0088);

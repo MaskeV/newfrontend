@@ -944,7 +944,7 @@ button, input, textarea {
 
 .three-col-row {
     display: grid;
-    grid-template-columns: 1fr 1.2fr 1.2fr;
+    grid-template-columns: 1fr 1.2fr;
     gap: 16px;
     margin-bottom: 16px;
 }

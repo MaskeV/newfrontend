@@ -398,7 +398,7 @@
 
         </section>
 
-        <!-- Volume mounts + Pod events + Logs -->
+        <!-- Volume mounts + Logs -->
         <section class="three-col-row">
             <div class="card table-card">
                 <div class="section-header small-header"
@@ -464,74 +464,6 @@
                                 {{ p }}
                             </button>
                             <button class="mrum-pager-btn" (click)="nextVmPage()" [disabled]="vmPage === totalVmPages">
-                                <i class="bi bi-chevron-right"></i>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="card table-card">
-                <div class="section-header small-header"
-                    style="display: flex; justify-content: space-between; align-items: center;">
-                    <div>
-                        <h3>Pod events</h3>
-                        <p class="section-subtitle">Contains {{ peTotal }} events.</p>
-                    </div>
-                    <div class="k8s-table-search">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor"
-                            stroke-width="2">
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="M21 21l-4.35-4.35" />
-                        </svg>
-                        <input type="text" placeholder="Search..." [(ngModel)]="peSearch"
-                            (ngModelChange)="pePage = 1" />
-                    </div>
-                </div>
-                <div class="table-responsive">
-                    <table class="data-table">
-                        <thead>
-                            <tr>
-                                <th>Timestamp</th>
-                                <th>Type</th>
-                                <th>Reason</th>
-                                <th>Message</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr *ngFor="let e of pagedPodEvents">
-                                <td class="muted">{{ e.timestamp }}</td>
-                                <td>{{ e.type }}</td>
-                                <td>{{ e.reason }}</td>
-                                <td class="muted truncate">{{ e.message }}</td>
-                            </tr>
-                            <tr *ngIf="peTotal === 0">
-                                <td colspan="4" class="empty-state">No event data available for this pod.</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div class="mrum-pagination-container">
-                    <div class="mrum-showing-text">
-                        Showing {{ peStartIndex }} to {{ peEndIndex }} of {{ peTotal }} events
-                    </div>
-                    <div class="mrum-pagination-controls">
-                        <div class="mrum-per-page">
-                            <input type="number" min="1" [(ngModel)]="peItemsPerPage"
-                                (ngModelChange)="onPeItemsPerPageChange()" />
-                            <span>per page</span>
-                        </div>
-                        <div class="mrum-pager">
-                            <button class="mrum-pager-btn" (click)="previousPePage()" [disabled]="pePage === 1">
-                                <i class="bi bi-chevron-left"></i>
-                            </button>
-                            <button class="mrum-pager-btn" *ngFor="let p of peTotalPagesArray"
-                                [class.active]="pePage === p" (click)="p !== '...' && goToPePage(p)"
-                                [disabled]="p === '...'">
-                                {{ p }}
-                            </button>
-                            <button class="mrum-pager-btn" (click)="nextPePage()" [disabled]="pePage === totalPePages">
                                 <i class="bi bi-chevron-right"></i>
                             </button>
                         </div>

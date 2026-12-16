@@ -14,7 +14,6 @@ describe('PodDetailsComponent', () => {
     chartPod: jest.Mock;
     tableContainers: jest.Mock;
     tablePodVolumes: jest.Mock;
-    tablePodEvents: jest.Mock;
     tableLogs: jest.Mock;
   };
 
@@ -38,7 +37,6 @@ describe('PodDetailsComponent', () => {
       })),
       tableContainers: jest.fn().mockReturnValue(of([{ name: 'api', image: 'api:v1', state: 'Running' }])),
       tablePodVolumes: jest.fn().mockReturnValue(of([{ name: 'data', mountPath: '/data' }])),
-      tablePodEvents: jest.fn().mockReturnValue(of([{ timestamp: '202612071334', type: 'Normal', reason: 'Started' }])),
       tableLogs: jest.fn().mockReturnValue(of([{ timestamp: '202612071334', message: 'started' }]))
     };
 
@@ -88,7 +86,6 @@ describe('PodDetailsComponent', () => {
     );
     expect(component.containers).toHaveLength(1);
     expect(component.volumeMounts).toHaveLength(1);
-    expect(component.podEvents).toHaveLength(1);
     expect(component.filesystemBreakdown).toHaveLength(2);
     expect(component.cpuUsageSeries).toEqual([]);
     expect(component.memUsageSeries).toEqual([]);

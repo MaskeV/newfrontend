@@ -44,13 +44,6 @@ interface WorkloadServiceRow {
   age: string;
 }
 
-interface WorkloadEventRow {
-  time: string;
-  type: string;
-  reason: string;
-  message: string;
-}
-
 interface WorkloadLogRow {
   container: string; ns: string; node: string; open?: boolean;
   time: string;
@@ -82,7 +75,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   podsUnavailable = false;
   servicesUnavailable = false;
-  eventsUnavailable = false;
   logsUnavailable = false;
   filesystemUsed = '-';
 
@@ -212,7 +204,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
       chart: this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, range, undefined, this.aggregation),
       pods: this.k8sApi.tableWorkloadPods(this.cluster, namespace, name, kind, range),
       services: this.k8sApi.tableWorkloadServices(this.cluster, namespace, name, kind, range),
-      events: this.k8sApi.tableWorkloadEvents(this.cluster, namespace, name, kind, range),
       logs: this.k8sApi.tableWorkloadLogs(this.cluster, namespace, name, kind, range),
     }).subscribe({
       next: response => {
@@ -244,7 +235,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     chart: unknown;
     pods: unknown;
     services: unknown;
-    events: unknown;
     logs: unknown;
   }, range: K8sTimeRange): void {
     const detail = this.asRecord(response.detail);
@@ -258,8 +248,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     this.pods = podRows ? podRows.map(row => this.mapPod(row)) : [];
     this.servicesUnavailable = !Array.isArray(response.services);
     this.services = Array.isArray(response.services) ? response.services.map(row => this.mapService(row)) : [];
-    this.eventsUnavailable = !Array.isArray(response.events);
-    this.events = Array.isArray(response.events) ? response.events.map(row => this.mapEvent(row)) : [];
     this.logsUnavailable = !Array.isArray(response.logs);
     this.logs = Array.isArray(response.logs) ? response.logs.map(row => this.mapLog(row)) : [];
 
@@ -286,13 +274,11 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     this.netChart = this.emptyUsageChart('Network I/O', 'network', '#2f80ed');
     this.pods = [];
     this.services = [];
-    this.events = [];
     this.logs = [];
     this.resourceMetrics = [];
     this.filesystemUsed = '-';
     this.podsUnavailable = true;
     this.servicesUnavailable = true;
-    this.eventsUnavailable = true;
     this.logsUnavailable = true;
   }
 
@@ -572,16 +558,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     };
   }
 
-  private mapEvent(value: unknown): WorkloadEventRow {
-    const row = this.asRecord(value);
-    return {
-      time: this.formatDateTime(row['timestamp']),
-      type: this.displayValue(row['type']),
-      reason: this.displayValue(row['reason']),
-      message: this.displayValue(row['message']),
-    };
-  }
-
   private mapLog(value: unknown): WorkloadLogRow {
     const row = this.asRecord(value);
     return {
@@ -648,7 +624,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   isQueryRunning = false;
 
   services: WorkloadServiceRow[] = [];
-  events: WorkloadEventRow[] = [];
   logs: WorkloadLogRow[] = [];
 
   // Pods pagination
@@ -806,96 +781,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     return pages;
   }
 
-  // Events pagination & filtering
-  evSearch = '';
-  evTypeFilter = 'All';
-  expandedEventIndex: number | null = null;
-
-  toggleEventExpand(idx: number): void {
-    this.expandedEventIndex = this.expandedEventIndex === idx ? null : idx;
-  }
-
-  get filteredEvents() {
-    const q = this.evSearch.trim().toLowerCase();
-    const type = this.evTypeFilter;
-    return this.events.filter(e => {
-      if (type !== 'All' && e.type.toLowerCase() !== type.toLowerCase()) {
-        return false;
-      }
-      if (!q) return true;
-      return (
-        e.time.toLowerCase().includes(q) ||
-        e.type.toLowerCase().includes(q) ||
-        e.reason.toLowerCase().includes(q) ||
-        e.message.toLowerCase().includes(q)
-      );
-    });
-  }
-  evItemsPerPage = 10;
-  evPage = 1;
-
-  get evTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10)));
-  }
-
-  get pagedEvents() {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    const start = (this.evPage - 1) * pageSize;
-    return this.filteredEvents.slice(start, start + pageSize);
-  }
-
-  get evStartIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
-  }
-
-  get evEndIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.filteredEvents.length);
-  }
-
-  onEvItemsPerPageChange(): void {
-    if (this.evItemsPerPage === null || this.evItemsPerPage === undefined || this.evItemsPerPage < 1) {
-      this.evItemsPerPage = 10;
-    }
-    this.evPage = 1;
-  }
-
-  previousEvPage(): void {
-    if (this.evPage > 1) {
-      this.evPage--;
-    }
-  }
-
-  nextEvPage(): void {
-    if (this.evPage < this.evTotalPages) {
-      this.evPage++;
-    }
-  }
-
-  goToEvPage(p: any): void {
-    if (p !== '...') {
-      this.evPage = p;
-    }
-  }
-
-  get evTotalPagesArray(): (number | string)[] {
-    const visiblePages = 3;
-    let pages: (number | string)[] = [];
-    if (this.evTotalPages <= visiblePages + 2) {
-      pages = Array.from({ length: this.evTotalPages }, (_, i) => i + 1);
-    } else {
-      if (this.evPage <= visiblePages) {
-        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.evTotalPages];
-      } else if (this.evPage >= this.evTotalPages - visiblePages + 1) {
-        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.evTotalPages - visiblePages + i + 1)];
-      } else {
-        pages = [1, '...', this.evPage - 1, this.evPage, this.evPage + 1, '...', this.evTotalPages];
-      }
-    }
-    return pages;
-  }
-
   // Logs pagination & filtering
   logSearch = '';
 
@@ -1043,7 +928,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     URL.revokeObjectURL(url);
   }
 
-  isEventsFullscreen = false;
   isLogsFullscreen = false;
 
   toggleFullscreenYaml(): void {
@@ -1052,14 +936,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
 
   closeFullscreenYaml(): void {
     this.isYamlFullscreen = false;
-  }
-
-  toggleFullscreenEvents(): void {
-    this.isEventsFullscreen = !this.isEventsFullscreen;
-  }
-
-  closeFullscreenEvents(): void {
-    this.isEventsFullscreen = false;
   }
 
   toggleFullscreenLogs(): void {
@@ -1123,23 +999,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportEvents(format: 'xlsx' | 'csv'): void {
-    this.openExportMenu = null;
-    const data = this.filteredEvents;
-    const columns: ExportColumn<any>[] = [
-      { header: 'Timestamp', field: 'time' },
-      { header: 'Type', field: 'type' },
-      { header: 'Reason', field: 'reason' },
-      { header: 'Message', field: 'message' }
-    ];
-    const filename = `Events_${this.workload.name || 'workload'}`;
-    if (format === 'xlsx') {
-      this.exportService.exportToExcel(data, columns, filename);
-    } else {
-      this.exportService.exportToCsv(data, columns, filename);
-    }
-  }
-
   exportLogs(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
     const data = this.filteredLogs;
@@ -1161,9 +1020,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   onEscapeKey(): void {
     if (this.isYamlFullscreen) {
       this.closeFullscreenYaml();
-    }
-    if (this.isEventsFullscreen) {
-      this.closeFullscreenEvents();
     }
     if (this.isLogsFullscreen) {
       this.closeFullscreenLogs();

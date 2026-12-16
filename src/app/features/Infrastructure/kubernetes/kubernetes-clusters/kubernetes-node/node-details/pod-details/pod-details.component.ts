@@ -48,13 +48,6 @@ interface VolumeMount {
   readOnly: string;
 }
 
-interface PodEvent {
-  timestamp: string;
-  type: string;
-  reason: string;
-  message: string;
-}
-
 interface LogRow { container?: string; ns?: string; node?: string; pod?: string; open?: boolean;
   timestamp: string;
   message: string;
@@ -114,16 +107,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       })));
   private get vmSize(): number { return this.vmItemsPerPage > 0 ? this.vmItemsPerPage : 10; }
   get vmTotal(): number { return (!!this.vmSearch.trim()) ? this.filteredVolumeMounts.length : this.vmTable.total; }
-  private peTable = new PagedTable(
-    () => !!this.peSearch.trim(),
-    () => this.api.tablePodEvents(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
-    () => this.api.tablePage('podEvents', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.pePage, this.peSize),
-    rows => this.podEvents = rows.map((row: any) => ({
-        timestamp: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), message: dash(row.message), open: false,
-        container: row.container || '', ns: row.namespace || '', node: row.node || ''
-      })));
-  private get peSize(): number { return this.peItemsPerPage > 0 ? this.peItemsPerPage : 10; }
-  get peTotal(): number { return (!!this.peSearch.trim()) ? this.filteredPodEvents.length : this.peTable.total; }
   private logTable = new PagedTable(
     () => this.logFiltering,
     () => this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
@@ -184,7 +167,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     this.unavailableSections = [];
     this._containerPage = 1; this.containerTable.load();
     this._vmPage = 1; this.vmTable.load();
-    this._pePage = 1; this.peTable.load();
     this._logPage = 1; this.logTable.load();
     forkJoin({
       details: this.api.detailsPod(this.cluster, this.podMeta.namespace, this.podName, range),
@@ -527,7 +509,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     age: '-'
   };
 
-  tabs = ['Overview', 'Containers', 'Processes', 'Events', 'Logs', 'YAML'];
+  tabs = ['Overview', 'Containers', 'Processes', 'Logs', 'YAML'];
   activeTab = 'Overview';
 
   // ---- Summary cards ----
@@ -573,9 +555,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
 
   // ---- Volume mounts ----
   volumeMounts: VolumeMount[] = [];
-
-  // ---- Pod events ----
-  podEvents: PodEvent[] = [];
 
   // ---- Logs ----
   logContainer = '';
@@ -709,51 +688,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     else if (this.vmPage <= v) p = [...Array.from({ length: v }, (_, i) => i + 1), '...', this.totalVmPages];
     else if (this.vmPage >= this.totalVmPages - v + 1) p = [1, '...', ...Array.from({ length: v }, (_, i) => this.totalVmPages - v + i + 1)];
     else p = [1, '...', this.vmPage - 1, this.vmPage, this.vmPage + 1, '...', this.totalVmPages];
-    return p;
-  }
-
-  // Pod events pagination
-  private _peSearch: string = '';
-  get peSearch(): string { return this._peSearch; }
-  set peSearch(v: string) { this._peSearch = v; this._pePage = 1; this.peTable.load(); }
-  get filteredPodEvents() {
-    const q = this.peSearch.trim().toLowerCase();
-    if (!q) return this.podEvents;
-    return this.podEvents.filter(e =>
-      e.timestamp.toLowerCase().includes(q) ||
-      e.type.toLowerCase().includes(q) ||
-      e.reason.toLowerCase().includes(q) ||
-      e.message.toLowerCase().includes(q)
-    );
-  }
-  peItemsPerPage = 10;
-  private _pePage: number = 1;
-  get pePage(): number { return this._pePage; }
-  set pePage(v: number) { this._pePage = v; if (!(!!this.peSearch.trim())) this.peTable.load(); }
-  get totalPePages(): number { return Math.max(1, Math.ceil(this.peTotal / (this.peItemsPerPage || 10))); }
-  get pagedPodEvents() {
-    if (!(!!this.peSearch.trim())) return this.filteredPodEvents;   // already one server page
-    const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
-    return this.filteredPodEvents.slice((this.pePage - 1) * ps, this.pePage * ps);
-  }
-  get peStartIndex(): number {
-    const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
-    return this.peTotal === 0 ? 0 : (this.pePage - 1) * ps + 1;
-  }
-  get peEndIndex(): number {
-    const ps = this.peItemsPerPage && this.peItemsPerPage > 0 ? this.peItemsPerPage : 10;
-    return Math.min(this.pePage * ps, this.peTotal);
-  }
-  onPeItemsPerPageChange(): void { if (!this.peItemsPerPage || this.peItemsPerPage < 1) this.peItemsPerPage = 10; this.pePage = 1; }
-  previousPePage(): void { if (this.pePage > 1) this.pePage--; }
-  nextPePage(): void { if (this.pePage < this.totalPePages) this.pePage++; }
-  goToPePage(p: any): void { if (p !== '...') this.pePage = p; }
-  get peTotalPagesArray(): (number | string)[] {
-    const v = 3; let p: (number | string)[] = [];
-    if (this.totalPePages <= v + 2) p = Array.from({ length: this.totalPePages }, (_, i) => i + 1);
-    else if (this.pePage <= v) p = [...Array.from({ length: v }, (_, i) => i + 1), '...', this.totalPePages];
-    else if (this.pePage >= this.totalPePages - v + 1) p = [1, '...', ...Array.from({ length: v }, (_, i) => this.totalPePages - v + i + 1)];
-    else p = [1, '...', this.pePage - 1, this.pePage, this.pePage + 1, '...', this.totalPePages];
     return p;
   }
 

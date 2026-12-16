@@ -54,7 +54,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     name: '', status: '-', cluster: '', ip: '-', kubelet: '-', created: '-', podCount: null as number | null
   };
 
-  tabs = ['Overview', 'Pods', 'Node events', 'Logs', 'YAML'];
+  tabs = ['Overview', 'Pods', 'Logs', 'YAML'];
   activeTab = 'Overview';
   aggregation = 'none';
   private dateRange: K8sDateRange | null = null;
@@ -88,13 +88,9 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
   pods: any[] = [];
   private podNamespaces: string[] = [];
   private podServer = { total: 0, pages: 1 };
-  private evServer = { total: 0, pages: 1 };
   private podRequest?: Subscription;
-  private evRequest?: Subscription;
   // Search is not supported by the API, so searching loads the full list.
   get podTotal(): number { return this.search.trim() ? this.filteredPods.length : this.podServer.total; }
-  get evTotal(): number { return this.evSearch.trim() ? this.filteredEvents.length : this.evServer.total; }
-  events: any[] = [];
   unavailableSections: string[] = [];
 
   private _search: string = '';
@@ -184,82 +180,6 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
         pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.podTotalPages - visiblePages + i + 1)];
       } else {
         pages = [1, '...', this.podPage - 1, this.podPage, this.podPage + 1, '...', this.podTotalPages];
-      }
-    }
-    return pages;
-  }
-
-  // Node Events pagination
-  private _evSearch: string = '';
-  get evSearch(): string { return this._evSearch; }
-  set evSearch(v: string) { this._evSearch = v; this.evPage = 1; }
-  get filteredEvents() {
-    const q = this.evSearch.trim().toLowerCase();
-    if (!q) return this.events;
-    return this.events.filter(e => e.time.toLowerCase().includes(q) || e.type.toLowerCase().includes(q) || e.reason.toLowerCase().includes(q) || e.msg.toLowerCase().includes(q));
-  }
-  evItemsPerPage = 10;
-  private _evPage: number = 1;
-  get evPage(): number { return this._evPage; }
-  set evPage(v: number) { this._evPage = v; this.loadEvents(); }
-
-  get evTotalPages(): number {
-    return this.evSearch.trim() ? Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10))) : this.evServer.pages;
-  }
-
-  get pagedEvents() {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    const start = (this.evPage - 1) * pageSize;
-    return this.evSearch.trim() ? this.filteredEvents.slice(start, start + pageSize) : this.filteredEvents;
-  }
-
-  get evStartIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.evTotal === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
-  }
-
-  get evEndIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.evTotal);
-  }
-
-  onEvItemsPerPageChange(): void {
-    if (this.evItemsPerPage === null || this.evItemsPerPage === undefined || this.evItemsPerPage < 1) {
-      this.evItemsPerPage = 10;
-    }
-    this.evPage = 1;
-  }
-
-  previousEvPage(): void {
-    if (this.evPage > 1) {
-      this.evPage--;
-    }
-  }
-
-  nextEvPage(): void {
-    if (this.evPage < this.evTotalPages) {
-      this.evPage++;
-    }
-  }
-
-  goToEvPage(p: any): void {
-    if (p !== '...') {
-      this.evPage = p;
-    }
-  }
-
-  get evTotalPagesArray(): (number | string)[] {
-    const visiblePages = 3;
-    let pages: (number | string)[] = [];
-    if (this.evTotalPages <= visiblePages + 2) {
-      pages = Array.from({ length: this.evTotalPages }, (_, i) => i + 1);
-    } else {
-      if (this.evPage <= visiblePages) {
-        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.evTotalPages];
-      } else if (this.evPage >= this.evTotalPages - visiblePages + 1) {
-        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.evTotalPages - visiblePages + i + 1)];
-      } else {
-        pages = [1, '...', this.evPage - 1, this.evPage, this.evPage + 1, '...', this.evTotalPages];
       }
     }
     return pages;
@@ -396,23 +316,6 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportEvents(format: 'xlsx' | 'csv'): void {
-    this.openExportMenu = null;
-    const data = this.filteredEvents;
-    const columns: ExportColumn<any>[] = [
-      { header: 'Timestamp', field: 'time' },
-      { header: 'Type', field: 'type' },
-      { header: 'Reason', field: 'reason' },
-      { header: 'Message', field: 'msg' }
-    ];
-    const filename = `Events_${this.node.name || 'node'}`;
-    if (format === 'xlsx') {
-      this.exportService.exportToExcel(data, columns, filename);
-    } else {
-      this.exportService.exportToCsv(data, columns, filename);
-    }
-  }
-
   resetFilters() {
     this.search = '';
     this.statusFilter = 'All';
@@ -443,8 +346,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     const requestId = ++this.loadId;
     const range = this.requestRange;
     this.unavailableSections = [];
-    this.podPage = 1;   // the setters load page 1
-    this.evPage = 1;
+    this.podPage = 1;   // the setter loads page 1
     this.api.tablePods(this.node.name, range).subscribe(rows =>
       this.podNamespaces = [...new Set((rows ?? []).map((r: any) => r.namespace).filter(Boolean))] as string[]);
     forkJoin({
@@ -530,21 +432,6 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
       ? this.api.tablePods(this.node.name, range, namespace).subscribe(set)
       : this.api.tablePage('pods', { node: this.node.name, namespace }, range, this.podPage, this.podItemsPerPage || 10).subscribe(res => {
           this.podServer = { total: res?.totalRows ?? 0, pages: Math.max(1, res?.totalPages ?? 1) };
-          set(res?.rows ?? null);
-        });
-  }
-
-  private loadEvents(): void {
-    if (!this.node.name) return;
-    this.evRequest?.unsubscribe();
-    const range = this.requestRange;
-    const set = (rows: any[] | null) => this.events = (rows ?? []).map(row => ({
-      time: dash(row.timestamp), type: dash(row.type), reason: dash(row.reason), msg: dash(row.message)
-    }));
-    this.evRequest = this.evSearch.trim()
-      ? this.api.tableNodeEvents(this.node.name, range).subscribe(set)
-      : this.api.tablePage('nodeEvents', { node: this.node.name }, range, this.evPage, this.evItemsPerPage || 10).subscribe(res => {
-          this.evServer = { total: res?.totalRows ?? 0, pages: Math.max(1, res?.totalPages ?? 1) };
           set(res?.rows ?? null);
         });
   }
