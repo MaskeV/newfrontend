@@ -13,8 +13,8 @@ import {
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
-import { asRecord, asRows, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
-import { buildTimeGrid, stepFromBucketText } from '../../../../../../services/k8s-time-grid.util';
+import { asRecord, asRows, niceMax, pickNumber, readSeries } from '../../../utils/k8s-data.util';
+import { buildTimeGrid, stepFromBucketText } from '../../../utils/k8s-time-grid.util';
 import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 

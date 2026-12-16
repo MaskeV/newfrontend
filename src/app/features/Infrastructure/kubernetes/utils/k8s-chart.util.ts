@@ -7,7 +7,7 @@
  *  - buildK8sGrid + makeK8sCard: several lines per chart, values computed per bucket
  *    (usage + request / limit lines, rx / tx ...)
  */
-import { K8sTimeRange, k8sRange, parseK8sTimeBucket } from './k8s-api.service';
+import { K8sTimeRange, k8sRange, parseK8sTimeBucket } from '../../../../services/k8s-api.service';
 import { asRecord, asRows, Rec } from './k8s-data.util';
 import { buildTimeGrid, stepFromBucketText } from './k8s-time-grid.util';
 

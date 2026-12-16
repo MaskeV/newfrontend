@@ -1,5 +1,5 @@
 import { RouterLink } from '@angular/router';
-import { PagedTable } from '../../../../../../../services/paged-table';
+import { PagedTable } from '../../../../utils/paged-table';
 import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -14,11 +14,11 @@ import {
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../../services/k8s-api.service';
-import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../../services/k8s-chart.util';
+import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../utils/k8s-chart.util';
 import {
   asRows, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatCpu, MEM_ABSOLUTE_NAMES,
   MEM_ABSOLUTE_PATTERN, numberOf, Rec, round, toMiB, toMillicores
-} from '../../../../../../../services/k8s-data.util';
+} from '../../../../utils/k8s-data.util';
 import { K8sTimeChartComponent } from '../../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface Container {

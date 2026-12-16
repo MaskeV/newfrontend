@@ -1,5 +1,5 @@
 import { Observable, Subscription } from 'rxjs';
-import type { K8sPaginatedResponse } from './k8s-api.service';
+import type { K8sPaginatedResponse } from '../../../../services/k8s-api.service';
 
 /** Loads one server page, or the full list while the user is searching (the API has no search). */
 export class PagedTable {

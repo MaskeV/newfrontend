@@ -2,7 +2,7 @@ import {
   AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild
 } from '@angular/core';
 import Highcharts from 'highcharts';
-import { axisLabelFormat, bucketTooltipFormat, DAY_MS, HOUR_MS } from '../../../../services/k8s-time-grid.util';
+import { axisLabelFormat, bucketTooltipFormat, DAY_MS, HOUR_MS } from '../utils/k8s-time-grid.util';
 
 export interface K8sTimeSeries {
   name: string;

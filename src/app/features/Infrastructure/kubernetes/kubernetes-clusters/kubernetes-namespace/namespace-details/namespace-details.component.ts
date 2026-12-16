@@ -7,13 +7,13 @@ import { ExportService, ExportColumn } from '../../../../../../services/export.s
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../services/k8s-api.service';
-import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../services/k8s-chart.util';
+import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../utils/k8s-chart.util';
 import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 import {
   asRecord, asRows, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
   MEM_ABSOLUTE_PATTERN, numberOf, pick, pickNumber, Rec, round, textOf, toMbps, toMiB,
   toMillicores,
-} from '../../../../../../services/k8s-data.util';
+} from '../../../utils/k8s-data.util';
 
 interface DonutSeg {
   color: string;

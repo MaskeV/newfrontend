@@ -5,10 +5,10 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { forkJoin, of, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../../services/date.service';
 import { K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../../services/k8s-api.service';
-import { buildK8sGrid, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../../services/k8s-chart.util';
+import { buildK8sGrid, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../utils/k8s-chart.util';
 import {
   asRecord, asRows, formatDateTime, numberOf, pick, pickNumber, Rec, round, textOf, toMbps,
-} from '../../../../../../../services/k8s-data.util';
+} from '../../../../utils/k8s-data.util';
 import { K8sTimeChartComponent } from '../../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface StatCard {

@@ -1,5 +1,5 @@
 /** Defensive readers and formatters for Kubernetes API responses. Missing data stays null / "-"; nothing is invented. */
-import { parseK8sTimeBucket } from './k8s-api.service';
+import { parseK8sTimeBucket } from '../../../../services/k8s-api.service';
 
 export type Rec = Record<string, unknown>;
 

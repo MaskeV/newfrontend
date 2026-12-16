@@ -7,7 +7,7 @@ import { ExportService, ExportColumn } from '../../../../../../services/export.s
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { K8sApiService, K8sDateRange, K8sTimeRange, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
-import { buildK8sGrid, K8sChartCard, K8sChartGrid, k8sNumber, makeK8sCard } from '../../../../../../services/k8s-chart.util';
+import { buildK8sGrid, K8sChartCard, K8sChartGrid, k8sNumber, makeK8sCard } from '../../../utils/k8s-chart.util';
 import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface ResourceMetric {

@@ -6,7 +6,7 @@ import { KubernetesTabHeaderComponent } from "../../kubernetes-tab-header/kubern
 import { ExportService, ExportColumn } from '../../../../../services/export.service';
 import { DateService } from '../../../../../services/date.service';
 import { K8sApiService, K8S_TIME_RANGES, K8sDateRange, K8sTimeRange, num, getK8sChartTickIndexes } from '../../../../../services/k8s-api.service';
-import { asRecord, asRows, axisTicks, niceMax, numberOf, pickNumber, readSeries, round, TimedValue } from '../../../../../services/k8s-data.util';
+import { asRecord, asRows, axisTicks, niceMax, numberOf, pickNumber, readSeries, round, TimedValue } from '../../utils/k8s-data.util';
 import { Subscription } from 'rxjs';
 
 interface NodeCondition {
@@ -30,7 +30,7 @@ interface KubernetesNode {
 }
 
 import { forkJoin } from 'rxjs';
-import { percentOf, podCounts } from '../../../../../services/k8s-counts.util';
+import { percentOf, podCounts } from '../../utils/k8s-counts.util';
 
 @Component({
   selector: 'app-kubernetes-node',

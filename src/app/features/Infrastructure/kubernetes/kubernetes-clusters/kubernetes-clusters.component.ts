@@ -12,7 +12,7 @@ import {
   K8sTimeRange,
   K8sWorkloadSummary
 } from '../../../../services/k8s-api.service';
-import { buildK8sCharts, K8sChartCard, K8sChartSpec } from '../../../../services/k8s-chart.util';
+import { buildK8sCharts, K8sChartCard, K8sChartSpec } from '../utils/k8s-chart.util';
 import { K8sTimeChartComponent } from '../kubernetes-time-chart/k8s-time-chart.component';
 
 /* ---------- Interfaces ---------- */

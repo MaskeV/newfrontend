@@ -3,7 +3,7 @@ import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
 import { of } from 'rxjs';
 import { DateService } from '../../../../../../../services/date.service';
 import { K8sApiService } from '../../../../../../../services/k8s-api.service';
-import { CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, readSeries, toMillicores } from '../../../../../../../services/k8s-data.util';
+import { CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, readSeries, toMillicores } from '../../../../utils/k8s-data.util';
 import { PodDetailsComponent } from './pod-details.component';
 
 describe('PodDetailsComponent', () => {
