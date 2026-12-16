@@ -1,19 +1,16 @@
-import { Component, OnInit, OnDestroy, HostListener } from '@angular/core';
+import { Component, OnInit, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../services/date.service';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
-import { ExportService, ExportColumn } from '../../../../services/export.service';
 import {
   K8sApiService,
   K8sDateRange,
   K8sClusterSummary,
   K8sInventoryCluster,
   K8sTimeRange,
-  K8sWorkloadSummary,
-  parseK8sTimeBucket
+  K8sWorkloadSummary
 } from '../../../../services/k8s-api.service';
 import { buildK8sCharts, K8sChartCard, K8sChartSpec } from '../../../../services/k8s-chart.util';
 import { K8sTimeChartComponent } from '../kubernetes-time-chart/k8s-time-chart.component';
@@ -84,15 +81,6 @@ export interface ClusterMetaInfo {
   badgeColor: string;
 }
 
-export interface ClusterEvent {
-  time: string;
-  type: 'Normal' | 'Warning' | 'Unknown';
-  reason: string;
-  object: string;
-  namespace: string;
-  message: string;
-}
-
 /* ---------- Chart definitions ---------- */
 const CLUSTER_CHART_SPECS: K8sChartSpec[] = [
   {
@@ -139,7 +127,7 @@ const API_SERVER_CHART_SPECS: K8sChartSpec[] = [
 @Component({
   selector: 'app-kubernetes-clusters',
   standalone: true,
-  imports: [CommonModule, FormsModule, KubernetesTabHeaderComponent, K8sTimeChartComponent],
+  imports: [CommonModule, KubernetesTabHeaderComponent, K8sTimeChartComponent],
   templateUrl: './kubernetes-clusters.component.html',
   styleUrls: ['./kubernetes-clusters.component.css']
 })
@@ -184,7 +172,6 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   };
   workloadSummaryAvailable = false;
   nodesAvailable = false;
-  eventsUnavailable = false;
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
   private apiServerSubscription = new Subscription();
@@ -259,13 +246,18 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   constructor(
     private route: ActivatedRoute,
     private router: Router,
-    private exportService: ExportService,
     private api: K8sApiService,
     private dateService: DateService
   ) { }
 
   goToNodes(nodeName?: string): void {
     this.router.navigate(['/kubernetes-node'], {
+      queryParams: { cluster: this.selectedCluster || null }
+    });
+  }
+
+  goToNamespaces(): void {
+    this.router.navigate(['/kubernetes-namespace'], {
       queryParams: { cluster: this.selectedCluster || null }
     });
   }
@@ -379,10 +371,8 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     this.podsPerNode = [];
     this.namespaceRankings = { pods: null, memory: null, restarts: null };
     this.namespaceRankingsAvailable = false;
-    this.clusterEvents = [];
     this.workloadSummaryAvailable = false;
     this.nodesAvailable = false;
-    this.eventsUnavailable = false;
     this.updateClusterCharts(null, undefined);
     const range = this.dateRange ?? 'Last 30 minutes';
     this.loadApiServer(range);
@@ -393,8 +383,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       chart: this.api.chartCluster(this.selectedCluster, range),
       nodes: this.api.tableNodes(this.selectedCluster, range),
       workloadsTable: this.api.tableWorkloads(this.selectedCluster, range),
-      topNamespaces: this.api.tableTopNamespaces(this.selectedCluster, range),
-      events: this.api.tableClusterEvents(this.selectedCluster, range)
+      topNamespaces: this.api.tableTopNamespaces(this.selectedCluster, range)
     }).subscribe(data => {
       this.loading = false;
       if (!data.cluster && !data.workloads) {
@@ -432,9 +421,6 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       this.namespaceRankingsAvailable = data.topNamespaces !== null && data.topNamespaces !== undefined;
       this.updateNodes(data.nodes);
       this.nodesAvailable = data.nodes !== null;
-      this.clusterEvents = this.rowsFromResponse(data.events).map(row => this.mapEvent(row));
-      this.eventsUnavailable = data.events === null;
-      this.evPage = 1;
     });
   }
 
@@ -551,7 +537,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   private rowsFromResponse(response: unknown): any[] {
     const payload = (response as any)?.serviceResponse ?? response;
     if (Array.isArray(payload)) return payload;
-    for (const key of ['rows', 'data', 'nodes', 'workloads', 'events']) {
+    for (const key of ['rows', 'data', 'nodes', 'workloads']) {
       if (Array.isArray(payload?.[key])) return payload[key];
     }
     return [];
@@ -565,25 +551,6 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     return null;
   }
 
-  private mapEvent(row: any): ClusterEvent {
-    const rawTime = row.timestamp ?? row.time;
-    const date = parseK8sTimeBucket(rawTime);
-    const involvedObject = row.involvedObject;
-    const object = typeof involvedObject === 'string'
-      ? involvedObject
-      : involvedObject
-        ? `${involvedObject.kind ?? 'Object'}/${involvedObject.name ?? '-'}`
-        : '-';
-    return {
-      time: date ? date.toLocaleString([], { hour12: false }) : String(rawTime ?? '-'),
-      type: row.type === 'Warning' ? 'Warning' : row.type === 'Normal' ? 'Normal' : 'Unknown',
-      reason: String(row.reason ?? '-'),
-      object: String(row.object ?? object),
-      namespace: String(row.namespace ?? '-'),
-      message: String(row.message ?? '-')
-    };
-  }
-
   /* ---------- Row 3: Top namespaces ---------- */
   nsTabs = ['Workloads', 'Pods', 'Memory', 'Restarts'];
   activeNsTab = 'Workloads';
@@ -593,6 +560,11 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     restarts: null
   };
   namespaceRankingsAvailable = false;
+
+  /** nsRows builds new objects on every read; tracking by name keeps the row buttons from being re-created mid-click. */
+  trackByName(_: number, row: NamespaceRow): string {
+    return row.name;
+  }
 
   get nsRows(): NamespaceRow[] {
     if (this.activeNsTab === 'Workloads') {
@@ -686,127 +658,4 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
 
   /* ---------- Row 3: Pod restarts trend ---------- */
   restartsChart: K8sChartCard = buildK8sCharts(null, undefined, [RESTARTS_CHART_SPEC])[0];
-
-  /* ---------- Row 4: Cluster Events ---------- */
-  clusterEvents: ClusterEvent[] = [];
-
-  get events(): ClusterEvent[] {
-    return this.clusterEvents;
-  }
-
-  evSearch = '';
-  evTypeFilter = 'All';
-  evItemsPerPage = 10;
-  evPage = 1;
-  exportMenuOpen = false;
-
-  get filteredEvents(): ClusterEvent[] {
-    const q = this.evSearch.trim().toLowerCase();
-    const type = this.evTypeFilter;
-    return this.events.filter(e => {
-      if (type !== 'All' && e.type !== type) return false;
-      if (!q) return true;
-      return (
-        e.time.toLowerCase().includes(q) ||
-        e.type.toLowerCase().includes(q) ||
-        e.reason.toLowerCase().includes(q) ||
-        e.object.toLowerCase().includes(q) ||
-        e.namespace.toLowerCase().includes(q) ||
-        e.message.toLowerCase().includes(q)
-      );
-    });
-  }
-
-  get evTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10)));
-  }
-
-  get pagedEvents(): ClusterEvent[] {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    const start = (this.evPage - 1) * pageSize;
-    return this.filteredEvents.slice(start, start + pageSize);
-  }
-
-  get evStartIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
-  }
-
-  get evEndIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.filteredEvents.length);
-  }
-
-  onEvItemsPerPageChange(): void {
-    if (this.evItemsPerPage === null || this.evItemsPerPage === undefined || this.evItemsPerPage < 1) {
-      this.evItemsPerPage = 10;
-    }
-    this.evPage = 1;
-  }
-
-  previousEvPage(): void {
-    if (this.evPage > 1) {
-      this.evPage--;
-    }
-  }
-
-  nextEvPage(): void {
-    if (this.evPage < this.evTotalPages) {
-      this.evPage++;
-    }
-  }
-
-  goToEvPage(p: any): void {
-    if (p !== '...') {
-      this.evPage = p;
-    }
-  }
-
-  get evTotalPagesArray(): (number | string)[] {
-    const visiblePages = 3;
-    let pages: (number | string)[] = [];
-    if (this.evTotalPages <= visiblePages + 2) {
-      pages = Array.from({ length: this.evTotalPages }, (_, i) => i + 1);
-    } else {
-      if (this.evPage <= visiblePages) {
-        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.evTotalPages];
-      } else if (this.evPage >= this.evTotalPages - visiblePages + 1) {
-        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.evTotalPages - visiblePages + i + 1)];
-      } else {
-        pages = [1, '...', this.evPage - 1, this.evPage, this.evPage + 1, '...', this.evTotalPages];
-      }
-    }
-    return pages;
-  }
-
-  toggleExportMenu(): void {
-    this.exportMenuOpen = !this.exportMenuOpen;
-  }
-
-  exportEvents(format: 'xlsx' | 'csv'): void {
-    this.exportMenuOpen = false;
-    const data = this.filteredEvents;
-    const columns: ExportColumn<ClusterEvent>[] = [
-      { header: 'Timestamp', field: 'time' },
-      { header: 'Type', field: 'type' },
-      { header: 'Reason', field: 'reason' },
-      { header: 'Involved Object', field: 'object' },
-      { header: 'Namespace', field: 'namespace' },
-      { header: 'Message', field: 'message' }
-    ];
-    const filename = `Cluster_Events_${this.selectedCluster || 'cluster'}`;
-    if (format === 'xlsx') {
-      this.exportService.exportToExcel(data, columns, filename);
-    } else {
-      this.exportService.exportToCsv(data, columns, filename);
-    }
-  }
-
-  @HostListener('document:click', ['$event'])
-  onDocumentClick(event: MouseEvent): void {
-    const target = event.target as HTMLElement;
-    if (this.exportMenuOpen && !target.closest('.k8s-export-wrap')) {
-      this.exportMenuOpen = false;
-    }
-  }
 }

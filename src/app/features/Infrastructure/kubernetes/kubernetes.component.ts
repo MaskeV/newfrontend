@@ -3,8 +3,18 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../services/export.service';
-import { K8sApiService, K8sInventoryCluster } from '../../../services/k8s-api.service';
-import { forkJoin } from 'rxjs';
+import { K8sApiService, K8sInventoryCluster, K8sInventorySummary } from '../../../services/k8s-api.service';
+import { ApplicationService } from '../../../services/application.service';
+import { AuthenticationService } from '../../../services/authentication.service';
+import { LoggerService } from '../../../services/logger.service';
+import { Session } from '../../../models/session';
+import { forkJoin, Observable, of } from 'rxjs';
+import { catchError, map, switchMap, take } from 'rxjs/operators';
+
+/** Sent as `feature_type` to getFullApplicationData. */
+const K8S_FEATURE_TYPE = 'Kubernetes';
+/** Sent as `featureName` in the session params (same field the AKS pages fill with 'RUAMBOT'). */
+const K8S_FEATURE_NAME = 'PRODUCT';
 
 type Cluster = K8sInventoryCluster;
 
@@ -39,23 +49,97 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
   loading = false;
   loadError = '';
 
+  /** Applications registered for the Kubernetes feature (from getFullApplicationData). */
+  applications: any[] = [];
+  /** applicationTechnology from getFullApplicationData, keyed by lower-cased application name. */
+  private technologyByApplication = new Map<string, string>();
+  private sessionObject: Session = new Session();
+
   constructor(
     private router: Router,
     private exportService: ExportService,
-    private k8sApi: K8sApiService
+    private k8sApi: K8sApiService,
+    private applicationService: ApplicationService,
+    private authService: AuthenticationService,
+    private loggerService: LoggerService
   ) {}
 
   ngOnInit(): void {
     this.loadClusters();
   }
 
+  /**
+   * Calls /application/api/getFullApplicationData the same way the AKS pages do: the user id and
+   * feature type go in as query params, and the session object adds featureName, requestURI,
+   * loginTime, sessionId, browserName and browserVersion (ApplicationService turns its fields
+   * into params).
+   *
+   * Emits the application ids from the response, or null when the call failed or no user is
+   * loaded yet. null means "unknown", so the cluster table falls back to the unscoped inventory
+   * instead of staying empty.
+   */
+  private fetchApplicationIds(): Observable<number[] | null> {
+    return this.authService.currentUser.pipe(
+      take(1),
+      switchMap(user => {
+        if (!user) return of(null);
+        const browser = this.loggerService.getBrowserNameAndVersion();
+        this.sessionObject.featureName = K8S_FEATURE_NAME;
+        this.sessionObject.requestURI = this.router.url.split('?')[0];
+        this.sessionObject.userId = user.userId;
+        this.sessionObject.loginTime = sessionStorage.getItem('loginTime');
+        this.sessionObject.sessionId = sessionStorage.getItem('sessionId');
+        this.sessionObject.browserName = browser.name;
+        this.sessionObject.browserVersion = browser.version;
+        user.sessionDTO = this.sessionObject;
+        return this.applicationService.getFullApplicationData(user.userId, K8S_FEATURE_TYPE, this.sessionObject);
+      }),
+      catchError(() => of(null)),
+      map((data: any) => {
+        if (data?.serviceStatus !== 'Success') {
+          this.applications = [];
+          this.technologyByApplication = new Map();
+          return null;
+        }
+        this.applications = data.serviceResponse?.applications ?? [];
+        this.technologyByApplication = new Map(
+          this.applications
+            .filter(app => app?.applicationName && app?.applicationTechnology)
+            .map(app => [String(app.applicationName).trim().toLowerCase(), String(app.applicationTechnology)] as [string, string])
+        );
+        const ids = this.applications.map(app => Number(app?.applicationId)).filter(id => Number.isFinite(id));
+        return Array.from(new Set(ids));
+      })
+    );
+  }
+
+  /**
+   * Technology Type column: the applicationTechnology from getFullApplicationData wins; clusters
+   * with no matching application keep what the inventory sent. Called after either request
+   * finishes, so the order they arrive in does not matter.
+   */
+  private applyApplicationTechnology(): void {
+    if (!this.technologyByApplication.size) return;
+    this.clusters = this.clusters.map(cluster => {
+      const technology = this.technologyByApplication.get(String(cluster.name).trim().toLowerCase());
+      return technology ? { ...cluster, applicationTechnology: technology } : cluster;
+    });
+  }
+
   loadClusters(): void {
     this.loading = true;
     this.loadError = '';
-    forkJoin({
-      inventory: this.k8sApi.inventoryClusters(),
-      structure: this.k8sApi.clusters()
-    }).subscribe({
+    // The application ids come first: the inventory is asked for exactly those applications, so
+    // an application with no nodes still gets a row.
+    this.fetchApplicationIds().pipe(
+      switchMap(appIds => appIds && appIds.length === 0
+        // the user has no Kubernetes applications: nothing to ask the backend for
+        ? of({ inventory: { summary: {} as K8sInventorySummary, clusters: [] as Cluster[] }, structure: {} as Record<string, { nodeName: string; hostName: string }[]> })
+        : forkJoin({
+          inventory: this.k8sApi.inventoryClusters(appIds ?? undefined),
+          structure: this.k8sApi.clusters()
+        }))
+    ).subscribe({
       next: ({ inventory, structure }) => {
         if (!inventory) {
           this.clusters = [];
@@ -78,6 +162,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
           }
         });
         this.clusters = Array.from(clustersByName.values());
+        this.applyApplicationTechnology();
 
         const data = inventory;
         const s = data.summary ?? {};

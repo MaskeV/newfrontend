@@ -328,7 +328,7 @@
                                 <th *ngIf="visibleCols['memory']">Memory Usage</th>
                                 <th *ngIf="visibleCols['restarts']">Restarts</th>
                                 <th *ngIf="visibleCols['unhealthy']">Unhealthy Pods</th>
-                                <th *ngIf="visibleCols['throttling']">
+                                <!-- <th *ngIf="visibleCols['throttling']">
                                     <span class="th-with-icon">CPU Throttling
                                         <svg viewBox="0 0 24 24" width="11" height="11" fill="none"
                                             stroke="currentColor" stroke-width="2.2" stroke-linecap="round"
@@ -336,7 +336,7 @@
                                             <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
                                         </svg>
                                     </span>
-                                </th>
+                                </th> -->
                                 <th *ngIf="visibleCols['oom']">
                                     <span class="th-with-icon">OOM Kills
                                         <svg viewBox="0 0 24 24" width="11" height="11" fill="none"
@@ -346,7 +346,7 @@
                                         </svg>
                                     </span>
                                 </th>
-                                <th *ngIf="visibleCols['alerts']">Alerts</th>
+                                <!-- <th *ngIf="visibleCols['alerts']">Alerts</th> -->
                             </tr>
                         </thead>
 
@@ -398,15 +398,15 @@
                                     <span class="pill" [ngClass]="ns.unhealthyPods.sev">{{ ns.unhealthyPods.value
                                         }}</span>
                                 </td>
-                                <td *ngIf="visibleCols['throttling']">
+                                <!-- <td *ngIf="visibleCols['throttling']">
                                     <span class="pill" [ngClass]="ns.cpuThrottling.sev">{{ ns.cpuThrottling.value |
                                         number:'1.1-1' }}%</span>
-                                </td>
+                                </td> -->
                                 <td *ngIf="visibleCols['oom']">
                                     <span class="pill" [ngClass]="ns.oomKills.sev">{{ ns.oomKills.value }}</span>
                                 </td>
 
-                                <td *ngIf="visibleCols['alerts']">
+                                <!-- <td *ngIf="visibleCols['alerts']">
                                     <span *ngIf="!ns.alerts" class="alert-zero">{{ ns.alerts === null ? '-' : 0 }}</span>
                                     <span *ngIf="ns.alerts" class="alert-badge" [ngClass]="ns.alertLevel">
                                         <svg viewBox="0 0 24 24" width="13" height="13">
@@ -416,7 +416,7 @@
                                         </svg>
                                         {{ ns.alerts }}
                                     </span>
-                                </td>
+                                </td> -->
                             </tr>
                         </tbody>
                     </table>

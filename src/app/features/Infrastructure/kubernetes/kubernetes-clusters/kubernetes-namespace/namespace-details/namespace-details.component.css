@@ -752,12 +752,6 @@ button, input, select, textarea {
 }
 
 /* line charts */
-.chart-host {
-    width: 100%;
-    min-width: 0;
-    flex: 1;
-}
-
 .lc {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);

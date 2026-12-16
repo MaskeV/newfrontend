@@ -90,6 +90,8 @@ export function num(v: any): number {
 
 export interface K8sInventoryCluster {
   name: string;
+  /** application_master id, set when the inventory was asked for specific applications. */
+  appId?: number | null;
   meta: string;
   status: 'Issues' | 'Healthy';
   provider: string;
@@ -106,7 +108,7 @@ export interface K8sInventoryCluster {
   alertsCount: number | null;
   alertsDetail: string;
   resourcePressure: { status: 'normal' | 'pressure'; text: string };
-  telemetry: 'Reporting' | 'Stale';
+  telemetry: 'Reporting' | 'Stale' | 'No data';
   statusReasons?: string[];
   lastSeen?: string;
 }
@@ -171,7 +173,7 @@ export interface K8sPaginatedResponse<T> {
  */
 @Injectable({ providedIn: 'root' })
 export class K8sApiService {
-  private readonly base = 'http://localhost:12050/api/k8s';
+  private readonly base = 'http://localhost:12035/api/k8s';
 
   constructor(private http: HttpClient) {}
 
@@ -192,11 +194,12 @@ export class K8sApiService {
   }
 
   /** Cluster inventory used by the Kubernetes landing page. */
-  inventoryClusters() {
+  inventoryClusters(appIds?: number[]) {
+    // With appIds the backend returns exactly those applications, including the ones with no nodes.
     return this.get<{
       summary: K8sInventorySummary;
       clusters: K8sInventoryCluster[];
-    }>('inventory/clusters', {});
+    }>('inventory/clusters', { appIds: appIds?.length ? appIds.join(',') : undefined });
   }
 
   /* ---------- counts ---------- */

@@ -42,7 +42,8 @@
           <span class="donut-sub">Ready</span>
         </div>
         </article>
-        <article class="summary-card">
+        <article class="summary-card clickable-card" role="link" tabindex="0" aria-label="View namespaces"
+          (click)="goToNamespaces()" (keydown.enter)="goToNamespaces()">
           <div class="tile-main-content">
             <div class="tile-left">
               <div class="tile-icon-box bg-orange">
@@ -227,7 +228,7 @@
               <tr><th>Namespace</th><th>{{ nsMeta.usageLabel }}</th><th>{{ nsMeta.shareLabel }}</th></tr>
             </thead>
             <tbody>
-              <tr *ngFor="let row of nsRows">
+              <tr *ngFor="let row of nsRows; trackBy: trackByName">
                 <td class="strong">
                   <button type="button" class="link link-button" (click)="goToNamespace(row.name)">{{ row.name }}</button>
                 </td>
@@ -305,84 +306,6 @@
               [partialFirst]="restartsChart.partialFirst" [partialLast]="restartsChart.partialLast"
               [yMax]="restartsChart.yMax" [integer]="restartsChart.integer" [height]="180"></app-k8s-time-chart>
           </div>
-        </article>
-      </section>
-
-      <section class="row row-events">
-        <article class="panel events-panel">
-          <header class="panel-header">
-            <h2 class="panel-title">Cluster events</h2>
-            <div class="events-header-actions">
-              <label class="k8s-table-search">
-                <span class="sr-only">Search events</span>
-                <input type="search" placeholder="Search events..." [(ngModel)]="evSearch"
-                  (ngModelChange)="evPage = 1">
-              </label>
-              <label class="ev-filter-wrap">
-                <span class="sr-only">Filter events by type</span>
-                <select class="ev-type-select" [(ngModel)]="evTypeFilter" (ngModelChange)="evPage = 1">
-                  <option>All</option>
-                  <option>Normal</option>
-                  <option>Warning</option>
-                </select>
-              </label>
-              <div class="k8s-export-wrap">
-                <button type="button" class="view-all" (click)="toggleExportMenu(); $event.stopPropagation()">
-                  Export
-                </button>
-                <div class="k8s-export-menu" *ngIf="exportMenuOpen" (click)="$event.stopPropagation()">
-                  <button type="button" (click)="exportEvents('xlsx')">Download Excel</button>
-                  <button type="button" (click)="exportEvents('csv')">Download CSV</button>
-                </div>
-              </div>
-            </div>
-          </header>
-
-          <div class="table-scroll-wrap">
-            <table class="data-table events-table">
-              <thead>
-                <tr><th>Time</th><th>Type</th><th>Reason</th><th>Object</th><th>Namespace</th><th>Message</th></tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let event of pagedEvents">
-                  <td class="nowrap">{{ event.time }}</td>
-                  <td><span class="mini-pill" [class.warn]="event.type === 'Warning'"
-                    [class.green]="event.type === 'Normal'">{{ event.type }}</span></td>
-                  <td class="reason-tag">{{ event.reason }}</td>
-                  <td class="object-text">{{ event.object }}</td>
-                  <td>{{ event.namespace }}</td>
-                  <td class="msg-cell">{{ event.message }}</td>
-                </tr>
-                <tr *ngIf="pagedEvents.length === 0">
-                  <td class="empty-events" colspan="6">
-                    {{ eventsUnavailable ? 'Event data unavailable.' : 'No events match the current filters.' }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <footer class="mrum-pagination-container">
-            <span class="mrum-showing-text">
-              Showing {{ evStartIndex }} to {{ evEndIndex }} of {{ filteredEvents.length }} events
-            </span>
-            <div class="mrum-pagination-controls">
-              <label class="mrum-per-page">
-                <input type="number" min="1" [ngModel]="evItemsPerPage"
-                  (ngModelChange)="evItemsPerPage = $event; onEvItemsPerPageChange()">
-                <span>per page</span>
-              </label>
-              <div class="mrum-pager">
-                <button type="button" class="mrum-pager-btn" (click)="previousEvPage()"
-                  [disabled]="evPage === 1" aria-label="Previous page">‹</button>
-                <button type="button" class="mrum-pager-btn" *ngFor="let page of evTotalPagesArray"
-                  [class.active]="evPage === page" [disabled]="page === '...'"
-                  (click)="goToEvPage(page)">{{ page }}</button>
-                <button type="button" class="mrum-pager-btn" (click)="nextEvPage()"
-                  [disabled]="evPage === evTotalPages" aria-label="Next page">›</button>
-              </div>
-            </div>
-          </footer>
         </article>
       </section>
     </main>

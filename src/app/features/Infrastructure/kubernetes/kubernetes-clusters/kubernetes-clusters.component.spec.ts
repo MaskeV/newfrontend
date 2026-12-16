@@ -2,7 +2,6 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 import { DateService } from '../../../../services/date.service';
-import { ExportService } from '../../../../services/export.service';
 import { K8sApiService, k8sRange } from '../../../../services/k8s-api.service';
 
 import { KubernetesClustersComponent } from './kubernetes-clusters.component';
@@ -92,10 +91,9 @@ describe('KubernetesClustersComponent', () => {
         restarts: { total: 8, rows: [{ name: 'default', value: 4, pct: 50 }] }
       }
     })),
-    tableClusterEvents: jest.fn().mockReturnValue(of([{
-      timestamp: '202612071334', type: 'Warning', reason: 'BackOff',
-      object: 'Pod/api-0', namespace: 'default', message: 'Restarting container'
-    }]))
+    chartApiServer: jest.fn().mockReturnValue(of({
+      series: [{ time_bucket: '202612071334', requests_per_sec: 12.5 }]
+    }))
   };
 
   beforeEach(async () => {
@@ -104,7 +102,6 @@ describe('KubernetesClustersComponent', () => {
       providers: [
         { provide: ActivatedRoute, useValue: { queryParams: of({ cluster: 'demo-kspm' }) } },
         { provide: Router, useValue: router },
-        { provide: ExportService, useValue: {} },
         { provide: DateService, useValue: { date$: dateRange.asObservable() } },
         { provide: K8sApiService, useValue: api }
       ]
@@ -149,7 +146,8 @@ describe('KubernetesClustersComponent', () => {
     expect(component.consumers[1].items[0].request).toBe('1.50 GiB');
     expect(component.consumers[1].items[0].limit).toBe('2.00 GiB');
     expect(component.podsPerNode[0].name).toBe('crc');
-    expect(component.events[0].reason).toBe('BackOff');
+    expect(api.chartApiServer).toHaveBeenCalledWith('openshift-cluster', { st: '202612101030', et: '202612101100' });
+    expect(component.apiServerCharts[0].hasData).toBe(true);
   });
 
   it('reloads Kubernetes requests with the global date-picker range', () => {
@@ -186,6 +184,14 @@ describe('KubernetesClustersComponent', () => {
     links[1].click();
     expect(router.navigate).toHaveBeenCalledWith(['/namespace-details'], {
       queryParams: { namespace: 'default', name: 'default', cluster: 'openshift-cluster' }
+    });
+  });
+
+  it('opens the namespaces page from the Namespaces summary card', () => {
+    router.navigate.mockClear();
+    fixture.nativeElement.querySelector('.clickable-card').click();
+    expect(router.navigate).toHaveBeenCalledWith(['/kubernetes-namespace'], {
+      queryParams: { cluster: 'openshift-cluster' }
     });
   });
 });
