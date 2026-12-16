@@ -1171,7 +1171,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   }
 
   goBack(): void {
-    this.router.navigate(['/kubernetes-workload']);
+    this.router.navigate(['/kubernetes-workload'], { queryParams: { cluster: this.cluster || undefined } });
   }
 
   onBreadcrumbClick(crumb: string): void {

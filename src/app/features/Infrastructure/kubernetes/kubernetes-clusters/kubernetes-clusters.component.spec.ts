@@ -12,9 +12,6 @@ describe('KubernetesClustersComponent', () => {
   const dateRange = new BehaviorSubject({ startdateTime: '202612101030', enddateTime: '202612101100' });
   const router = { navigate: jest.fn() };
   const api = {
-    clusters: jest.fn().mockReturnValue(of({
-      'openshift-cluster': [{ nodeName: 'crc', hostName: 'crc' }]
-    })),
     inventoryClusters: jest.fn().mockReturnValue(of({
       summary: {},
       clusters: [{
@@ -100,7 +97,7 @@ describe('KubernetesClustersComponent', () => {
     await TestBed.configureTestingModule({
       imports: [KubernetesClustersComponent],
       providers: [
-        { provide: ActivatedRoute, useValue: { queryParams: of({ cluster: 'demo-kspm' }) } },
+        { provide: ActivatedRoute, useValue: { queryParams: of({ cluster: 'openshift-cluster' }) } },
         { provide: Router, useValue: router },
         { provide: DateService, useValue: { date$: dateRange.asObservable() } },
         { provide: K8sApiService, useValue: api }
@@ -117,8 +114,7 @@ describe('KubernetesClustersComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('replaces an invalid cluster query with a live backend cluster', () => {
-    expect(component.clusters).toEqual(['openshift-cluster']);
+  it('loads the cluster named in the URL', () => {
     expect(component.selectedCluster).toBe('openshift-cluster');
     expect(component.currentClusterInfo.provider).toBe('OpenShift');
     expect(component.currentClusterInfo.version).toBe('v1.29.0');

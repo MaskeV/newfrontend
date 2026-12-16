@@ -133,8 +133,6 @@ const API_SERVER_CHART_SPECS: K8sChartSpec[] = [
 })
 export class KubernetesClustersComponent implements OnInit, OnDestroy {
   selectedCluster = '';
-  clusters: string[] = [];
-  private clusterStructure: Record<string, { nodeName: string; hostName: string }[]> = {};
   loading = false;
   loadError = '';
   inventoryCluster: K8sInventoryCluster | null = null;
@@ -285,7 +283,6 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   }
 
   onClusterChange(cluster: string): void {
-    if (!this.clusters.includes(cluster)) return;
     if (cluster !== this.selectedCluster) {
       this.selectedCluster = cluster;
       this.loadClusterSummary();
@@ -305,33 +302,15 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       this.dateRange = nextRange;
       if (this.selectedCluster) this.loadClusterSummary();
     });
-    this.loading = true;
-    this.api.clusters().subscribe(structure => {
-      this.clusterStructure = structure ?? {};
-      this.clusters = Object.keys(this.clusterStructure);
-      this.route.queryParams.subscribe(params => {
-        const requestedCluster = params['cluster'];
-        const selectedCluster = this.clusters.includes(requestedCluster)
-          ? requestedCluster
-          : this.clusters[0] ?? '';
-        const clusterChanged = selectedCluster !== this.selectedCluster;
-        this.selectedCluster = selectedCluster;
-
-        if (!this.selectedCluster) {
-          this.loading = false;
-          this.loadError = 'No Kubernetes clusters are available from the backend.';
-          return;
-        }
-
-        if (requestedCluster !== this.selectedCluster) {
-          this.router.navigate([], {
-            relativeTo: this.route,
-            queryParamsHandling: 'merge',
-            queryParams: { cluster: this.selectedCluster }
-          });
-        }
-        if (clusterChanged) this.loadClusterSummary();
-      });
+    this.route.queryParams.subscribe(params => {
+      const cluster = params['cluster'] || this.selectedCluster;
+      if (!cluster) {
+        this.router.navigate(['/kubernetes']);
+        return;
+      }
+      if (cluster === this.selectedCluster) return;
+      this.selectedCluster = cluster;
+      this.loadClusterSummary();
     });
   }
 
@@ -389,10 +368,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
       if (!data.cluster && !data.workloads) {
         this.loadError = `Could not load data for cluster "${this.selectedCluster}".`;
       }
-      const clusterHosts = this.clusterStructure[this.selectedCluster]?.map(node => node.hostName) ?? [];
-      this.inventoryCluster = data.inventory?.clusters?.find(cluster =>
-        cluster.name === this.selectedCluster || clusterHosts.includes(cluster.name)
-      ) ?? null;
+      this.inventoryCluster = data.inventory?.clusters?.find(cluster => cluster.name === this.selectedCluster) ?? null;
       if (data.cluster) {
         this.clusterSummary = { ...this.clusterSummary, ...data.cluster };
         this.clusterSummaryAvailable = true;

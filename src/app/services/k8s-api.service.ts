@@ -169,7 +169,7 @@ export interface K8sPaginatedResponse<T> {
 }
 
 /**
- * Client for the Kubernetes service (k8s-latest): /api/k8s/{clusters,count,table,details,chart}.
+ * Client for the Kubernetes service (k8s-latest): /api/k8s/{inventory,count,table,details,chart}.
  * Every call returns the inner `serviceResponse` (or null on error / non-success status).
  */
 @Injectable({ providedIn: 'root' })
@@ -187,11 +187,6 @@ export class K8sApiService {
       map(res => (res && res.serviceStatus === 'Success' ? (res.serviceResponse as T) : null)),
       catchError(() => of(null))
     );
-  }
-
-  /** Cluster dropdown: { clusterName: [{nodeName, hostName}] } */
-  clusters() {
-    return this.get<Record<string, { nodeName: string; hostName: string }[]>>('clusters', {});
   }
 
   /** Cluster inventory used by the Kubernetes landing page. */

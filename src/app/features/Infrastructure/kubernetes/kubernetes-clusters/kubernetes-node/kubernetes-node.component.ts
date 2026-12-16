@@ -87,7 +87,6 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
   loadError = false;
 
   selectedCluster = '';
-  clusters: string[] = [];
   timeRanges = K8S_TIME_RANGES;
   timeRange = 'Last 30 minutes';
   private dateRange: K8sDateRange | null = null;
@@ -422,12 +421,13 @@ export class KubernetesNodeComponent implements OnInit, OnDestroy {
       this.dateRange = nextRange;
       if (this.selectedCluster) this.load();
     });
-    this.api.clusters().subscribe(res => {
-      this.clusters = Object.keys(res ?? {});
-      this.route.queryParamMap.subscribe(params => {
-        this.selectedCluster = params.get('cluster') || this.selectedCluster || this.clusters[0] || '';
-        this.load();
-      });
+    this.route.queryParamMap.subscribe(params => {
+      this.selectedCluster = params.get('cluster') || this.selectedCluster;
+      if (!this.selectedCluster) {
+        this.router.navigate(['/kubernetes']);
+        return;
+      }
+      this.load();
     });
   }
 

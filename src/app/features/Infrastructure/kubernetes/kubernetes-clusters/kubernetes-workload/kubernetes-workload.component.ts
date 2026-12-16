@@ -70,7 +70,6 @@ interface Workload {
 })
 export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
   // ---- Header ----
-  clusters: string[] = [];
   selectedCluster = '';
   timeRange = 'Last 30 minutes';
   readonly timeRanges = K8S_TIME_RANGES;
@@ -158,12 +157,13 @@ export class KubernetesWorkloadComponent implements OnInit, OnDestroy {
       this.dateRange = nextRange;
       if (this.selectedCluster) this.load();
     });
-    this.api.clusters().subscribe(res => {
-      this.clusters = Object.keys(res ?? {});
-      this.route.queryParams.subscribe(params => {
-        this.selectedCluster = params['cluster'] || this.selectedCluster || this.clusters[0] || '';
-        this.load();
-      });
+    this.route.queryParams.subscribe(params => {
+      this.selectedCluster = params['cluster'] || this.selectedCluster;
+      if (!this.selectedCluster) {
+        this.router.navigate(['/kubernetes']);
+        return;
+      }
+      this.load();
     });
   }
 

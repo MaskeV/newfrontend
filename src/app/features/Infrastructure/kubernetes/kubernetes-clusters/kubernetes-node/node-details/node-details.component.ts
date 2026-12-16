@@ -704,7 +704,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
   }
 
   goBackToNodes(): void {
-    this.router.navigate(['/kubernetes-node']);
+    this.router.navigate(['/kubernetes-node'], { queryParams: { cluster: this.node.cluster || undefined } });
   }
 
   onPodClick(pod: any): void {

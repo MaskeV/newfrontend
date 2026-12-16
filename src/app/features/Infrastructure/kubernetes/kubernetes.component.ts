@@ -8,7 +8,7 @@ import { ApplicationService } from '../../../services/application.service';
 import { AuthenticationService } from '../../../services/authentication.service';
 import { LoggerService } from '../../../services/logger.service';
 import { Session } from '../../../models/session';
-import { forkJoin, Observable, of } from 'rxjs';
+import { Observable, of } from 'rxjs';
 import { catchError, map, switchMap, take } from 'rxjs/operators';
 
 /** Sent as `feature_type` to getFullApplicationData. */
@@ -134,13 +134,10 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
     this.fetchApplicationIds().pipe(
       switchMap(appIds => appIds && appIds.length === 0
         // the user has no Kubernetes applications: nothing to ask the backend for
-        ? of({ inventory: { summary: {} as K8sInventorySummary, clusters: [] as Cluster[] }, structure: {} as Record<string, { nodeName: string; hostName: string }[]> })
-        : forkJoin({
-          inventory: this.k8sApi.inventoryClusters(appIds ?? undefined),
-          structure: this.k8sApi.clusters()
-        }))
+        ? of({ summary: {} as K8sInventorySummary, clusters: [] as Cluster[] })
+        : this.k8sApi.inventoryClusters(appIds ?? undefined))
     ).subscribe({
-      next: ({ inventory, structure }) => {
+      next: inventory => {
         if (!inventory) {
           this.clusters = [];
           this.loadError = 'Could not load clusters';
@@ -148,20 +145,7 @@ export class KubernetesComponent implements AfterViewChecked, OnInit {
           return;
         }
 
-        const clusterByHost = new Map<string, string>();
-        Object.entries(structure ?? {}).forEach(([clusterName, nodes]) => {
-          nodes.forEach(node => {
-            if (node.hostName) clusterByHost.set(node.hostName, clusterName);
-          });
-        });
-        const clustersByName = new Map<string, Cluster>();
-        (inventory.clusters ?? []).forEach((cluster: Cluster) => {
-          const name = clusterByHost.get(cluster.name) ?? cluster.name;
-          if (!clustersByName.has(name)) {
-            clustersByName.set(name, { ...cluster, name });
-          }
-        });
-        this.clusters = Array.from(clustersByName.values());
+        this.clusters = inventory.clusters ?? [];
         this.applyApplicationTechnology();
 
         const data = inventory;

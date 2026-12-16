@@ -44,7 +44,6 @@ interface NamespaceRow {
 })
 export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   selectedCluster = '';
-  clusters: string[] = [];
   loading = false;
   loadError = false;
   searchTerm = '';
@@ -106,12 +105,13 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
       this.dateRange = nextRange;
       if (this.selectedCluster) this.load();
     });
-    this.api.clusters().subscribe(res => {
-      this.clusters = Object.keys(res ?? {});
-      this.route.queryParams.subscribe(params => {
-        this.selectedCluster = params['cluster'] || this.selectedCluster || this.clusters[0] || '';
-        this.load();
-      });
+    this.route.queryParams.subscribe(params => {
+      this.selectedCluster = params['cluster'] || this.selectedCluster;
+      if (!this.selectedCluster) {
+        this.router.navigate(['/kubernetes']);
+        return;
+      }
+      this.load();
     });
   }
 

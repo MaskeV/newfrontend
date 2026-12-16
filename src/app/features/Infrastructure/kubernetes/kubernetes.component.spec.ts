@@ -17,7 +17,7 @@ describe('KubernetesComponent', () => {
         normalAlerts: 0
       },
       clusters: [{
-        name: 'crc',
+        name: 'openshift-cluster',
         meta: 'OpenShift',
         status: 'Healthy',
         provider: 'Self-managed',
@@ -34,9 +34,6 @@ describe('KubernetesComponent', () => {
         resourcePressure: { status: 'normal', text: 'Normal' },
         telemetry: 'Reporting'
       }]
-    })),
-    clusters: jest.fn().mockReturnValue(of({
-      'openshift-cluster': [{ nodeName: 'crc', hostName: 'crc' }]
     }))
   };
 
