@@ -23,6 +23,7 @@ const RANGE_MINUTES: Record<string, number> = {
 };
 
 /** yyyyMMddHHmm values; the backend parses them as Asia/Kolkata. */
+
 function fmt(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}${p(d.getHours())}${p(d.getMinutes())}`;
@@ -173,7 +174,7 @@ export interface K8sPaginatedResponse<T> {
  */
 @Injectable({ providedIn: 'root' })
 export class K8sApiService {
-  private readonly base = 'http://localhost:12035/api/k8s';
+  private readonly base = 'http://localhost:12035/kubernetes/api';
 
   constructor(private http: HttpClient) {}
 

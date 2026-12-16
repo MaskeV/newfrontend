@@ -87,7 +87,7 @@ const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', 
 export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   crumbs = ['Kubernetes', 'aks-live', 'Namespaces'];
 
-  ns = { name: '', status: '-', cluster: '', created: '-', age: '-', labels: '' };
+  ns = { name: '', status: '-', cluster: '', labels: '' };
   timeRange = 'Last 30 minutes';
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
@@ -271,82 +271,8 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     return pages;
   }
 
-  // Events pagination
-  evSearch = '';
-  get filteredEvents() {
-    const q = this.evSearch.trim().toLowerCase();
-    if (!q) return this.events;
-    return this.events.filter(e => e.time.toLowerCase().includes(q) || e.type.toLowerCase().includes(q) || e.reason.toLowerCase().includes(q) || e.message.toLowerCase().includes(q));
-  }
-  evItemsPerPage = 10;
-  evPage = 1;
-
-  get evTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredEvents.length / (this.evItemsPerPage || 10)));
-  }
-
-  get pagedEvents() {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    const start = (this.evPage - 1) * pageSize;
-    return this.filteredEvents.slice(start, start + pageSize);
-  }
-
-  get evStartIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return this.filteredEvents.length === 0 ? 0 : (this.evPage - 1) * pageSize + 1;
-  }
-
-  get evEndIndex(): number {
-    const pageSize = this.evItemsPerPage && this.evItemsPerPage > 0 ? this.evItemsPerPage : 10;
-    return Math.min(this.evPage * pageSize, this.filteredEvents.length);
-  }
-
-  onEvItemsPerPageChange(): void {
-    if (this.evItemsPerPage === null || this.evItemsPerPage === undefined || this.evItemsPerPage < 1) {
-      this.evItemsPerPage = 10;
-    }
-    this.evPage = 1;
-  }
-
-  previousEvPage(): void {
-    if (this.evPage > 1) {
-      this.evPage--;
-    }
-  }
-
-  nextEvPage(): void {
-    if (this.evPage < this.evTotalPages) {
-      this.evPage++;
-    }
-  }
-
-  goToEvPage(p: any): void {
-    if (p !== '...') {
-      this.evPage = p;
-    }
-  }
-
-  get evTotalPagesArray(): (number | string)[] {
-    const visiblePages = 3;
-    let pages: (number | string)[] = [];
-    if (this.evTotalPages <= visiblePages + 2) {
-      pages = Array.from({ length: this.evTotalPages }, (_, i) => i + 1);
-    } else {
-      if (this.evPage <= visiblePages) {
-        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.evTotalPages];
-      } else if (this.evPage >= this.evTotalPages - visiblePages + 1) {
-        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.evTotalPages - visiblePages + i + 1)];
-      } else {
-        pages = [1, '...', this.evPage - 1, this.evPage, this.evPage + 1, '...', this.evTotalPages];
-      }
-    }
-    return pages;
-  }
-
   pvcs: { name: string; status: string; capacity: string; used: string; storageClass: string; age: string }[] = [];
-  quotas: { name: string; type: string; used: string; hard: string }[] = [];
-  events: { time: string; type: string; reason: string; message: string }[] = [];
-  logs: { time: string; msg: string; open?: boolean; pod: string; container: string; ns: string; node: string }[] = [];
+  logs: { time: string; msg: string; open?: boolean; pod: string; container: string; service: string; ns: string }[] = [];
 
   // PVCs pagination
   pvcSearch = '';
@@ -415,78 +341,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
         pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.pvcTotalPages - visiblePages + i + 1)];
       } else {
         pages = [1, '...', this.pvcPage - 1, this.pvcPage, this.pvcPage + 1, '...', this.pvcTotalPages];
-      }
-    }
-    return pages;
-  }
-
-  // Quotas pagination
-  quotaSearch = '';
-  get filteredQuotas() {
-    const q = this.quotaSearch.trim().toLowerCase();
-    if (!q) return this.quotas;
-    return this.quotas.filter(qObj => qObj.name.toLowerCase().includes(q) || qObj.type.toLowerCase().includes(q));
-  }
-  quotaItemsPerPage = 10;
-  quotaPage = 1;
-
-  get quotaTotalPages(): number {
-    return Math.max(1, Math.ceil(this.filteredQuotas.length / (this.quotaItemsPerPage || 10)));
-  }
-
-  get pagedQuotas() {
-    const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
-    const start = (this.quotaPage - 1) * pageSize;
-    return this.filteredQuotas.slice(start, start + pageSize);
-  }
-
-  get quotaStartIndex(): number {
-    const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
-    return this.filteredQuotas.length === 0 ? 0 : (this.quotaPage - 1) * pageSize + 1;
-  }
-
-  get quotaEndIndex(): number {
-    const pageSize = this.quotaItemsPerPage && this.quotaItemsPerPage > 0 ? this.quotaItemsPerPage : 10;
-    return Math.min(this.quotaPage * pageSize, this.filteredQuotas.length);
-  }
-
-  onQuotaItemsPerPageChange(): void {
-    if (this.quotaItemsPerPage === null || this.quotaItemsPerPage === undefined || this.quotaItemsPerPage < 1) {
-      this.quotaItemsPerPage = 10;
-    }
-    this.quotaPage = 1;
-  }
-
-  previousQuotaPage(): void {
-    if (this.quotaPage > 1) {
-      this.quotaPage--;
-    }
-  }
-
-  nextQuotaPage(): void {
-    if (this.quotaPage < this.quotaTotalPages) {
-      this.quotaPage++;
-    }
-  }
-
-  goToQuotaPage(p: any): void {
-    if (p !== '...') {
-      this.quotaPage = p;
-    }
-  }
-
-  get quotaTotalPagesArray(): (number | string)[] {
-    const visiblePages = 3;
-    let pages: (number | string)[] = [];
-    if (this.quotaTotalPages <= visiblePages + 2) {
-      pages = Array.from({ length: this.quotaTotalPages }, (_, i) => i + 1);
-    } else {
-      if (this.quotaPage <= visiblePages) {
-        pages = [...Array.from({ length: visiblePages }, (_, i) => i + 1), '...', this.quotaTotalPages];
-      } else if (this.quotaPage >= this.quotaTotalPages - visiblePages + 1) {
-        pages = [1, '...', ...Array.from({ length: visiblePages }, (_, i) => this.quotaTotalPages - visiblePages + i + 1)];
-      } else {
-        pages = [1, '...', this.quotaPage - 1, this.quotaPage, this.quotaPage + 1, '...', this.quotaTotalPages];
       }
     }
     return pages;
@@ -611,8 +465,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     memory: 'M3 6h18v12H3z M7 10h1 M12 10h1 M17 10h0 M7 18v3 M12 18v3 M17 18v3',
     drive: 'M22 12H2 M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z M6 16h.01 M10 16h.01',
     disk: 'M5 4h14v16H5zM5 14h14M9 17h.01',
-    pie: 'M21.21 15.89A10 10 0 1 1 8 2.83 M22 12A10 10 0 0 0 12 2v10z',
-    bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9 M13.73 21a2 2 0 0 1-3.46 0',
     file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8',
     search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M21 21l-4.35-4.35',
     refresh: 'M23 4v6h-6 M1 20v-6h6 M3.5 9a9 9 0 0 1 14.85-3.36L23 10 M1 14l4.65 4.36A9 9 0 0 0 20.5 15',
@@ -705,45 +557,14 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     }
   }
 
-  exportQuotas(format: 'xlsx' | 'csv'): void {
-    this.openExportMenu = null;
-    const data = this.filteredQuotas;
-    const columns: ExportColumn<any>[] = [
-      { header: 'Quota Name', field: 'name' },
-      { header: 'Resource Type', field: 'type' },
-      { header: 'Used', field: 'used' },
-      { header: 'Hard Limit', field: 'hard' }
-    ];
-    const filename = `Quotas_${this.ns.name || 'namespace'}`;
-    if (format === 'xlsx') {
-      this.exportService.exportToExcel(data, columns, filename);
-    } else {
-      this.exportService.exportToCsv(data, columns, filename);
-    }
-  }
-
-  exportEvents(format: 'xlsx' | 'csv'): void {
-    this.openExportMenu = null;
-    const data = this.filteredEvents;
-    const columns: ExportColumn<any>[] = [
-      { header: 'Timestamp', field: 'time' },
-      { header: 'Type', field: 'type' },
-      { header: 'Reason', field: 'reason' },
-      { header: 'Message', field: 'message' }
-    ];
-    const filename = `Events_${this.ns.name || 'namespace'}`;
-    if (format === 'xlsx') {
-      this.exportService.exportToExcel(data, columns, filename);
-    } else {
-      this.exportService.exportToCsv(data, columns, filename);
-    }
-  }
-
   exportLogs(format: 'xlsx' | 'csv'): void {
     this.openExportMenu = null;
     const data = this.filteredLogs;
     const columns: ExportColumn<any>[] = [
       { header: 'Timestamp', field: 'time' },
+      { header: 'Pod', field: 'pod' },
+      { header: 'Container', field: 'container' },
+      { header: 'Service', field: 'service' },
       { header: 'Log Message', field: 'msg' }
     ];
     const filename = `Logs_${this.ns.name || 'namespace'}`;
@@ -768,7 +589,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
         name: params.get('namespace') || params.get('name') || '',
         cluster: params.get('cluster') || '',
         status: status === 'Healthy' ? 'Active' : status || '-',
-        created: '-', age: '-', labels: '',
+        labels: '',
       };
       this.crumbs = ['Kubernetes', this.ns.cluster, 'Namespaces'];
       this.load();
@@ -795,8 +616,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       workloads: this.api.tableWorkloads(cluster, range, name),
       services: this.api.tableServices(cluster, name, range),
       pvcs: this.api.tablePvcs(cluster, name, range),
-      quotas: this.api.tableQuotas(cluster, name, range),
-      events: this.api.tableNamespaceEvents(cluster, name, range),
       logs: this.api.tableLogs(cluster, name, undefined, range),
     }).subscribe(data => {
       if (id !== this.loadId) return;
@@ -806,15 +625,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     });
   }
 
-  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'services' | 'pvcs' | 'quotas' | 'events' | 'logs', unknown>>, range: K8sTimeRange = this.requestRange): void {
+  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'services' | 'pvcs' | 'logs', unknown>>, range: K8sTimeRange = this.requestRange): void {
     this.unavailableSections = [];
     const info: Rec = { ...asRecord(data.counts), ...asRecord(data.details) };
     const workloadRows = asRows(data.workloads).filter(r => !r['namespace'] || r['namespace'] === this.ns.name);
 
     this.ns.status = textOf(pick(info, 'status', 'phase') ?? this.ns.status);
-    this.ns.created = formatDateTime(pick(info, 'created', 'creationTimestamp'));
-    const ageSeconds = pickNumber(info, 'ageSeconds');
-    this.ns.age = ageSeconds === null ? textOf(info['age']) : `${Math.floor(ageSeconds / 86400)} d ${Math.floor(ageSeconds % 86400 / 3600)} h`;
     const labels = textOf(info['labels']);
     this.ns.labels = labels === '-' ? '' : labels;
 
@@ -840,21 +656,32 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       storageClass: textOf(pick(r, 'storageClass', 'storageClassName')), age: textOf(r['age']),
     }));
 
-    this.quotas = asRows(data.quotas).map(r => ({
-      name: textOf(r['name']), type: textOf(pick(r, 'type', 'resource')),
-      used: textOf(r['used']), hard: textOf(pick(r, 'hard', 'limit')),
-    }));
-
-    this.events = asRows(data.events).map(r => ({
-      time: formatDateTime(r['timestamp']), type: textOf(r['type']), reason: textOf(r['reason']), message: textOf(r['message']),
-    }));
-    this.logs = asRows(data.logs).map(r => ({ time: formatDateTime(r['timestamp']), msg: textOf(r['message']), open: false,
-      pod: String(r['pod'] || ''), container: String(r['container'] || ''), ns: String(r['namespace'] || ''), node: String(r['node'] || '') }));
-    this.wlPage = this.svcPage = this.pvcPage = this.quotaPage = this.evPage = this.logPage = 1;
+    this.logs = asRows(data.logs).map(r => {
+      const pod = String(r['pod'] || '');
+      return {
+        time: formatDateTime(r['timestamp']), msg: textOf(r['message']), open: false, pod,
+        container: String(r['container'] || ''),
+        service: String(pick(r, 'service', 'serviceName') || this.serviceOfPod(pod)),
+        ns: String(r['namespace'] || this.ns.name),
+      };
+    });
+    this.wlPage = this.svcPage = this.pvcPage = this.logPage = 1;
 
     this.buildStats(workloadRows, data);
     this.buildCharts(asRecord(data.chart), range);
     this.buildDonuts(workloadRows, pvcRows);
+  }
+
+  /**
+   * Fallback for log rows without a service name: the service whose name is the pod's base name
+   * (Deployment "svc-hash-id", DaemonSet or Job "svc-id", StatefulSet "svc-0").
+   */
+  private serviceOfPod(pod: string): string {
+    const match = this.services.find(({ name }) => {
+      if (!pod.startsWith(`${name}-`)) return pod === name;
+      return /^([a-z0-9]{6,10}-[a-z0-9]{5}|[a-z0-9]{5}|\d+)$/.test(pod.slice(name.length + 1));
+    });
+    return match?.name ?? '';
   }
 
   private buildStats(workloadRows: Rec[], data: {details?: unknown, workloads?: unknown; services?: unknown; pvcs?: unknown }): void {
