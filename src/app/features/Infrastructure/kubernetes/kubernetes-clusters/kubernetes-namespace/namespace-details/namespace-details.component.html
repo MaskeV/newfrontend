@@ -17,53 +17,15 @@
                 {{ c.title }}
             </span>
         </div>
-        <p class="k8s-empty" *ngIf="!c.series.length">No samples returned for this time range.</p>
-        <div class="lc" *ngIf="c.series.length">
-            <div class="lc-y"><span *ngFor="let y of c.y">{{ y }}</span></div>
-            <div class="lc-plot" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave(c)">
-
-                <!-- Tooltip Box (Animated: appears on graph hover) -->
-                <div class="chart-tooltip-box" [class.visible]="c.hovered" [style.left.%]="c.tooltipLeft"
-                    [style.border-color]="c.color || '#38bdf8'" *ngIf="c.hovered">
-                    <div class="tooltip-time-header">{{ c.hoverTime }}</div>
-                    <div class="tooltip-row" *ngFor="let s of c.series">
-                        <span class="tooltip-dot" [style.background]="s.color"></span>
-                        <span class="tooltip-metric">{{ s.name }}</span>
-                        <span class="tooltip-value">{{ s.hoverVal }}{{ c.unit ? ' ' + c.unit : '' }}</span>
-                    </div>
-                </div>
-
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-                    <line *ngFor="let g of gridLines" x1="0" x2="100" [attr.y1]="g" [attr.y2]="g" class="grid"
-                        vector-effect="non-scaling-stroke" />
-                    <ng-container *ngFor="let s of c.series">
-                        <path *ngIf="s.areaD" [attr.d]="s.areaD" [attr.fill]="s.color" fill-opacity="0.14" />
-                        <path [attr.d]="s.d" fill="none" [attr.stroke]="s.color"
-                            [attr.stroke-dasharray]="s.dashed ? '6 4' : null" stroke-width="1.4"
-                            vector-effect="non-scaling-stroke" />
-                    </ng-container>
-
-                    <!-- Vertical guide line (Animated: only on hover) -->
-                    <line *ngIf="c.hovered" class="chart-guide-line" [class.visible]="c.hovered"
-                        [attr.x1]="c.hoverCursorX" y1="0" [attr.x2]="c.hoverCursorX" y2="100"
-                        [attr.stroke]="c.color || '#38bdf8'" stroke-dasharray="4 3" stroke-width="1.2"
-                        vector-effect="non-scaling-stroke" />
-                </svg>
-
-                <!-- Active points on vertical line (HTML overlays for perfect circular dots) -->
-                <ng-container *ngIf="c.hovered">
-                    <div *ngFor="let s of c.series; let idx = index" class="chart-active-dot"
-                        [class.pulse-dot]="idx === 0" [style.left.%]="c.hoverCursorX" [style.top.%]="s.hoverY"
-                        [style.background]="s.color">
-                    </div>
-                </ng-container>
-            </div>
-            <div></div>
-            <div class="lc-x"><span *ngFor="let x of c.x">{{ x }}</span></div>
+        <p class="k8s-empty" *ngIf="!c.hasData">No samples returned for this time range.</p>
+        <div class="chart-host" *ngIf="c.hasData">
+            <app-k8s-time-chart [times]="c.times" [series]="c.series" [stepMs]="c.stepMs" [unit]="c.unit"
+                [windowStart]="c.windowStart" [windowEnd]="c.windowEnd" [partialFirst]="c.partialFirst"
+                [partialLast]="c.partialLast" [yMax]="c.yMax" [integer]="c.integer" [height]="130"></app-k8s-time-chart>
         </div>
         <div class="legend">
             <span class="lg" *ngFor="let s of c.series">
-                <i class="mk" [class.dash]="s.dashed" [class.pt]="s.marker" [style.color]="s.color"></i>{{ s.name }}
+                <i class="mk" [class.dash]="s.dash" [style.color]="s.color"></i>{{ s.name }}
             </span>
         </div>
     </div>

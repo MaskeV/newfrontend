@@ -1873,3 +1873,19 @@ tbody tr:hover {
         padding: 8px 10px;
     }
 }
+.chart-host {
+    width: 100%;
+    min-width: 0;
+}
+
+.head-controls .resource-aggregation-control select {
+    font-size: 12px !important;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+    line-height: 1.2;
+    padding: 4px 6px;
+}
+
+.head-controls .resource-aggregation-control select option {
+    font-size: 12px !important;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}

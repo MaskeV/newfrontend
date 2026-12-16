@@ -7,79 +7,18 @@ import { DateService } from '../../../../services/date.service';
 import { KubernetesTabHeaderComponent } from '../kubernetes-tab-header/kubernetes-tab-header.component';
 import { ExportService, ExportColumn } from '../../../../services/export.service';
 import {
-  getK8sChartTickIndexes,
   K8sApiService,
   K8sDateRange,
   K8sClusterSummary,
   K8sInventoryCluster,
+  K8sTimeRange,
   K8sWorkloadSummary,
   parseK8sTimeBucket
 } from '../../../../services/k8s-api.service';
-import { formatClock } from '../../../../services/k8s-data.util';
+import { buildK8sCharts, K8sChartCard, K8sChartSpec } from '../../../../services/k8s-chart.util';
+import { K8sTimeChartComponent } from '../kubernetes-time-chart/k8s-time-chart.component';
 
 /* ---------- Interfaces ---------- */
-interface Plot {
-  l: number;
-  r: number;
-  t: number;
-  b: number;
-}
-
-interface TrendChart {
-  id: string;
-  title: string;
-  tipTitle: string;
-  infoText: string;
-  kind: 'cpu' | 'mem' | 'rst' | 'api';
-  group: 'trend' | 'rst' | 'api';
-  /** Unit shown in the hover card of API server charts. */
-  unit?: string;
-  color: string;
-  vbW: number;
-  vbH: number;
-  plot: Plot;
-  labelY: number;
-  line: string;
-  area: string;
-  yTicks: { label: string; y: number }[];
-  xTicks: { label: string; x: number }[];
-  end: { x: number; y: number };
-  values: number[];
-  timeLabels: string[];
-  yMax: number;
-  /* hover state */
-  hovered: boolean;
-  hoverX: number;
-  hoverY: number;
-  hoverTime: string;
-  hoverBig: string;
-  hoverRows: { label: string; value: string }[];
-  hoverNote: string;
-  tooltipPct: number;
-  flip: boolean;
-}
-
-interface TrendConfig {
-  id: string;
-  title: string;
-  tipTitle: string;
-  infoText: string;
-  kind: 'cpu' | 'mem' | 'rst' | 'api';
-  group: 'trend' | 'rst' | 'api';
-  /** Unit shown in the hover card of API server charts. */
-  unit?: string;
-  color: string;
-  values: number[];
-  timeLabels?: string[];
-  yMax: number;
-  yStep: number;
-  suffix: string;
-  vbW: number;
-  vbH: number;
-  plot: Plot;
-  labelY: number;
-}
-
 interface ConsumerRow {
   name: string;
   namespace: string;
@@ -154,84 +93,53 @@ export interface ClusterEvent {
   message: string;
 }
 
-/* ---------- Chart helpers ---------- */
-function buildPath(
-  values: number[], x0: number, x1: number, y0: number, y1: number, min: number, max: number
-): { line: string; area: string } {
-  const n = values.length;
-  if (!n) return { line: '', area: '' };
-  const span = max - min || 1;
-  const pts = values.map((v, i) => {
-    const x = x0 + (i * (x1 - x0)) / Math.max(1, n - 1);
-    const y = y1 - ((v - min) / span) * (y1 - y0);
-    return `${x.toFixed(1)} ${y.toFixed(1)}`;
-  });
-  const line = 'M' + pts.join(' L');
-  const area = `${line} L${x1} ${y1} L${x0} ${y1} Z`;
-  return { line, area };
-}
-
-function buildTrend(cfg: TrendConfig): TrendChart {
-  const { plot, values, yMax, yStep, suffix } = cfg;
-  const { line, area } = buildPath(values, plot.l, plot.r, plot.t, plot.b, 0, yMax);
-
-  const yTicks: { label: string; y: number }[] = [];
-  for (let i = 0; i <= Math.round(yMax / yStep); i++) {
-    const t = Number((i * yStep).toFixed(3)); // avoids labels such as 0.30000000000000004
-    yTicks.push({ label: `${t}${suffix}`, y: plot.b - (t / yMax) * (plot.b - plot.t) });
+/* ---------- Chart definitions ---------- */
+const CLUSTER_CHART_SPECS: K8sChartSpec[] = [
+  {
+    id: 'g-cpu', title: 'CPU Utilization', color: '#3b82f6', unit: '%',
+    infoText: 'Cluster-wide CPU usage as a percentage of total allocatable CPU.',
+    fields: ['cpu_pct_of_allocatable']
+  },
+  {
+    id: 'g-mem', title: 'Memory Utilization', color: '#22c55e', unit: '%',
+    infoText: 'Cluster-wide memory usage as a percentage of total allocatable memory.',
+    fields: ['memory_pct_of_allocatable']
   }
+];
 
-  const timeLabels = cfg.timeLabels ?? [];
-  const xTicks = getK8sChartTickIndexes(timeLabels.length, 4).map(index => ({
-    label: timeLabels[index],
-    x: plot.l + (index / Math.max(1, timeLabels.length - 1)) * (plot.r - plot.l)
-  }));
+const RESTARTS_CHART_SPEC: K8sChartSpec = {
+  id: 'g-rst', title: 'Pod Restarts Trend', color: '#ef4444', unit: '', integer: true,
+  infoText: 'Number of pod or container restarts recorded over time.',
+  fields: ['pod_restarts', 'restart_count', 'restarts', 'container_restarts']
+};
 
-  const last = values[values.length - 1] ?? 0;
-  const end = {
-    x: values.length === 1 ? plot.l : plot.r,
-    y: plot.b - (last / Math.max(1, yMax)) * (plot.b - plot.t)
-  };
-
-  return {
-    id: cfg.id,
-    title: cfg.title,
-    tipTitle: cfg.tipTitle,
-    infoText: cfg.infoText,
-    kind: cfg.kind,
-    group: cfg.group,
-    unit: cfg.unit,
-    color: cfg.color,
-    vbW: cfg.vbW,
-    vbH: cfg.vbH,
-    plot,
-    labelY: cfg.labelY,
-    line, area, yTicks, xTicks, end,
-    values, timeLabels, yMax,
-    hovered: false,
-    hoverX: end.x,
-    hoverY: end.y,
-    hoverTime: timeLabels[timeLabels.length - 1] ?? '-',
-    hoverBig: '',
-    hoverRows: [],
-    hoverNote: '',
-    tooltipPct: 50,
-    flip: false
-  };
-}
-
-/** Four round steps that cover the largest value: 1, 2, 2.5 or 5 times a power of ten. */
-function axisScale(max: number): { yMax: number; yStep: number } {
-  if (max <= 0) return { yMax: 1, yStep: 0.25 };
-  const power = 10 ** Math.floor(Math.log10(max / 4));
-  const yStep = [1, 2, 2.5, 5, 10].map(m => m * power).find(step => step * 4 >= max) ?? 10 * power;
-  return { yMax: yStep * 4, yStep };
-}
+const API_SERVER_CHART_SPECS: K8sChartSpec[] = [
+  {
+    id: 'g-api-req', title: 'API Server Requests (req/s)', color: '#6366f1', unit: ' req/s',
+    infoText: 'Requests per second handled by the Kubernetes API server.',
+    fields: ['requests_per_sec']
+  },
+  {
+    id: 'g-api-err', title: 'API Server Errors (%)', color: '#ef4444', unit: '%',
+    infoText: 'Share of requests answered with 429 (throttled) or a 5xx error.',
+    fields: ['error_pct']
+  },
+  {
+    id: 'g-api-lat', title: 'API Server Latency (ms)', color: '#f59e0b', unit: ' ms',
+    infoText: 'Average request duration. Watch and connect requests are left out.',
+    fields: ['latency_avg_ms']
+  },
+  {
+    id: 'g-api-mem', title: 'API Server Memory (GiB)', color: '#0ea5e9', unit: ' GiB', divisor: 1024 ** 3,
+    infoText: 'Resident memory of the API server process.',
+    fields: ['memory_resident_bytes']
+  }
+];
 
 @Component({
   selector: 'app-kubernetes-clusters',
   standalone: true,
-  imports: [CommonModule, FormsModule, KubernetesTabHeaderComponent],
+  imports: [CommonModule, FormsModule, KubernetesTabHeaderComponent, K8sTimeChartComponent],
   templateUrl: './kubernetes-clusters.component.html',
   styleUrls: ['./kubernetes-clusters.component.css']
 })
@@ -280,7 +188,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   private dateRange: K8sDateRange | null = null;
   private dateRangeSubscription = new Subscription();
   private apiServerSubscription = new Subscription();
-  apiServerCharts: TrendChart[] = [];
+  apiServerCharts: K8sChartCard[] = buildK8sCharts(null, undefined, API_SERVER_CHART_SPECS);
   apiServerLoading = false;
 
   get nodeCount(): number | null {
@@ -441,49 +349,14 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   }
 
   /** Loaded on its own, so a slow API server query does not hold back the rest of the page. */
-  private loadApiServer(range: K8sDateRange | string): void {
+  private loadApiServer(range: K8sTimeRange): void {
     this.apiServerSubscription.unsubscribe(); // drop the answer for an earlier cluster or time range
     this.apiServerLoading = true;
-    this.updateApiServerCharts(null);
+    this.apiServerCharts = buildK8sCharts(null, undefined, API_SERVER_CHART_SPECS);
     this.apiServerSubscription = this.api.chartApiServer(this.selectedCluster, range).subscribe(data => {
       this.apiServerLoading = false;
-      this.updateApiServerCharts(data);
+      this.apiServerCharts = buildK8sCharts(data, range, API_SERVER_CHART_SPECS);
     });
-  }
-
-  private updateApiServerCharts(response: unknown): void {
-    const payload = (response as any)?.serviceResponse ?? response;
-    const points: any[] = Array.isArray(payload?.series) ? payload.series : [];
-    const makeChart = (
-      id: string, title: string, infoText: string, field: string, unit: string, color: string, divisor = 1
-    ): TrendChart => {
-      const entries = points.flatMap(point => {
-        const value = this.readNumber(point, [field]);
-        if (value === null) return [];
-        return [{
-          value: value / divisor,
-          time: formatClock(point.time_bucket)
-        }];
-      });
-      const values = entries.map(entry => entry.value);
-      const { yMax, yStep } = axisScale(Math.max(0, ...values));
-      return buildTrend({
-        id, title, tipTitle: title, infoText, kind: 'api', group: 'api', color, unit,
-        values, timeLabels: entries.map(entry => entry.time), yMax, yStep, suffix: '',
-        vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
-      });
-    };
-
-    this.apiServerCharts = [
-      makeChart('g-api-req', 'API Server Requests (req/s)',
-        'Requests per second handled by the Kubernetes API server.', 'requests_per_sec', 'req/s', '#6366f1'),
-      makeChart('g-api-err', 'API Server Errors (%)',
-        'Share of requests answered with 429 (throttled) or a 5xx error.', 'error_pct', '%', '#ef4444'),
-      makeChart('g-api-lat', 'API Server Latency (ms)',
-        'Average request duration. Watch and connect requests are left out.', 'latency_avg_ms', 'ms', '#f59e0b'),
-      makeChart('g-api-mem', 'API Server Memory (GiB)',
-        'Resident memory of the API server process.', 'memory_resident_bytes', 'GiB', '#0ea5e9', 1024 ** 3)
-    ];
   }
 
   private loadClusterSummary(): void {
@@ -510,7 +383,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     this.workloadSummaryAvailable = false;
     this.nodesAvailable = false;
     this.eventsUnavailable = false;
-    this.updateClusterCharts(null);
+    this.updateClusterCharts(null, undefined);
     const range = this.dateRange ?? 'Last 30 minutes';
     this.loadApiServer(range);
     forkJoin({
@@ -553,7 +426,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
         podsFailed: data.workloads?.podsFailed ?? this.clusterSummary.podsFailed,
         namespaces: this.clusterSummary.namespaces
       };
-      this.updateClusterCharts(data.chart);
+      this.updateClusterCharts(data.chart, range);
       this.updateConsumers(data.workloadsTable);
       this.namespaceRankings = this.parseNamespaceRankings(data.topNamespaces);
       this.namespaceRankingsAvailable = data.topNamespaces !== null && data.topNamespaces !== undefined;
@@ -588,30 +461,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   }
 
   /* ---------- Row 1: CPU & Memory utilization ---------- */
-  private readonly bigPlot: Plot = { l: 48, r: 592, t: 12, b: 184 };
-
-  trendCharts: TrendChart[] = [
-    buildTrend({
-      id: 'g-cpu', title: 'CPU Utilization', tipTitle: 'CPU Utilization',
-      infoText: 'Cluster-wide CPU usage as a percentage of total allocatable CPU.',
-      kind: 'cpu', group: 'trend', color: '#3b82f6',
-      values: [], timeLabels: [],
-      yMax: 100, yStep: 25, suffix: '%',
-      vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
-    }),
-    buildTrend({
-      id: 'g-mem', title: 'Memory Utilization', tipTitle: 'Memory Utilization',
-      infoText: 'Cluster-wide memory usage as a percentage of total allocatable memory.',
-      kind: 'mem', group: 'trend', color: '#22c55e',
-      values: [], timeLabels: [],
-      yMax: 100, yStep: 25, suffix: '%',
-      vbW: 600, vbH: 220, plot: this.bigPlot, labelY: 207
-    })
-  ];
-
-  get cpuMemCharts(): TrendChart[] {
-    return this.trendCharts;
-  }
+  trendCharts: K8sChartCard[] = buildK8sCharts(null, undefined, CLUSTER_CHART_SPECS);
 
   /* ---------- Row 2: Top consumers ---------- */
   private withBars(items: Omit<ConsumerRow, 'bar'>[]): ConsumerRow[] {
@@ -682,63 +532,9 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
     ];
   }
 
-  private updateClusterCharts(response: unknown): void {
-    const payload = (response as any)?.serviceResponse ?? response;
-    const points = Array.isArray(payload?.series) ? payload.series : [];
-    const makeChart = (
-      id: string,
-      title: string,
-      infoText: string,
-      kind: TrendChart['kind'],
-      group: TrendChart['group'],
-      color: string,
-      fieldNames: string[],
-      plot: Plot,
-      vbW: number,
-      vbH: number,
-      labelY: number
-    ): TrendChart => {
-      const entries = points.flatMap((point: any) => {
-        const field = fieldNames.find(name => typeof point?.[name] === 'number' && Number.isFinite(point[name]));
-        if (!field) return [];
-        return [{
-          value: point[field] as number,
-          time: formatClock(point.time_bucket ?? point.timestamp)
-        }];
-      });
-      const values = entries.map((entry: { value: number; time: string }) => entry.value);
-      const timeLabels = entries.map((entry: { value: number; time: string }) => entry.time);
-      const max = Math.max(0, ...values);
-      const yStep = kind === 'rst' ? Math.max(1, Math.ceil(max / 4)) : 25;
-      const yMax = Math.max(kind === 'rst' ? 1 : 100, Math.ceil(max / yStep) * yStep);
-      return buildTrend({
-        id, title, tipTitle: title, infoText, kind, group, color,
-        values, timeLabels, yMax, yStep, suffix: kind === 'rst' ? '' : '%',
-        vbW, vbH, plot, labelY
-      });
-    };
-
-    this.trendCharts = [
-      makeChart(
-        'g-cpu', 'CPU Utilization',
-        'Cluster-wide CPU usage as a percentage of total allocatable CPU.',
-        'cpu', 'trend', '#3b82f6', ['cpu_pct_of_allocatable'],
-        this.bigPlot, 600, 220, 207
-      ),
-      makeChart(
-        'g-mem', 'Memory Utilization',
-        'Cluster-wide memory usage as a percentage of total allocatable memory.',
-        'mem', 'trend', '#22c55e', ['memory_pct_of_allocatable'],
-        this.bigPlot, 600, 220, 207
-      )
-    ];
-    this.restartsChart = makeChart(
-      'g-rst', 'Pod Restarts Trend',
-      'Number of pod or container restarts recorded over time.',
-      'rst', 'rst', '#ef4444',
-      ['pod_restarts', 'restart_count', 'restarts', 'container_restarts'],
-      { l: 36, r: 412, t: 12, b: 168 }, 420, 200, 190
-    );
+  private updateClusterCharts(response: unknown, range: K8sTimeRange | undefined): void {
+    this.trendCharts = buildK8sCharts(response, range, CLUSTER_CHART_SPECS);
+    this.restartsChart = buildK8sCharts(response, range, [RESTARTS_CHART_SPEC])[0];
   }
 
   private updateNodes(response: unknown): void {
@@ -889,80 +685,7 @@ export class KubernetesClustersComponent implements OnInit, OnDestroy {
   }
 
   /* ---------- Row 3: Pod restarts trend ---------- */
-  restartsChart: TrendChart = buildTrend({
-    id: 'g-rst', title: 'Pod Restarts Trend', tipTitle: 'Pod Restarts',
-    infoText: 'Number of pod / container restarts recorded over time.',
-    kind: 'rst', group: 'rst', color: '#ef4444',
-    values: [], timeLabels: [],
-    yMax: 30, yStep: 10, suffix: '',
-    vbW: 420, vbH: 200, plot: { l: 36, r: 412, t: 12, b: 168 }, labelY: 190
-  });
-
-  /* ---------- Interactive hover & synchronized crosshair ---------- */
-  private get allCharts(): TrendChart[] {
-    return [...this.trendCharts, ...this.apiServerCharts, this.restartsChart];
-  }
-
-  private applyHover(c: TrendChart, pct: number, time: string): void {
-    const n = c.values.length;
-    if (!n) {
-      c.hovered = false;
-      return;
-    }
-    const f = pct * (n - 1);
-    const lo = Math.floor(f);
-    const hi = Math.min(n - 1, Math.ceil(f));
-    const frac = f - lo;
-    const val = c.values[lo] * (1 - frac) + c.values[hi] * frac;
-
-    c.hovered = true;
-    c.hoverX = Number((c.plot.l + pct * (c.plot.r - c.plot.l)).toFixed(1));
-    c.hoverY = Number((c.plot.b - (val / c.yMax) * (c.plot.b - c.plot.t)).toFixed(1));
-    c.hoverTime = time;
-    c.tooltipPct = Number(((c.hoverX / c.vbW) * 100).toFixed(1));
-    c.flip = pct > 0.5;
-
-    if (c.kind === 'cpu') {
-      c.hoverBig = `${val.toFixed(1)}%`;
-      c.hoverRows = [{ label: 'Scope', value: 'Cluster-wide' }];
-      c.hoverNote = 'Percent of cluster allocatable CPU reported by the API.';
-    } else if (c.kind === 'mem') {
-      c.hoverBig = `${val.toFixed(1)}%`;
-      c.hoverRows = [{ label: 'Scope', value: 'Cluster-wide' }];
-      c.hoverNote = 'Percent of cluster allocatable memory reported by the API.';
-    } else if (c.kind === 'api') {
-      c.hoverBig = `${val.toFixed(2)} ${c.unit}`;
-      c.hoverRows = [{ label: 'Scope', value: 'API server' }];
-      c.hoverNote = c.infoText;
-    } else {
-      const restarts = Math.round(val);
-      c.hoverBig = '';
-      c.hoverRows = [{ label: 'Restarts', value: `${restarts}` }];
-      c.hoverNote = 'Shows the number of pod/container restarts recorded in this time interval.';
-    }
-  }
-
-  onChartMouseMove(event: MouseEvent, chart: TrendChart): void {
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const svgX = ((event.clientX - rect.left) / rect.width) * chart.vbW;
-    const x = Math.max(chart.plot.l, Math.min(chart.plot.r, svgX));
-    const pct = (x - chart.plot.l) / (chart.plot.r - chart.plot.l);
-
-    // CPU & Memory share one crosshair; restarts chart is independent
-    this.allCharts
-      .filter(c => c.group === chart.group)
-      .forEach(c => {
-        const index = Math.round(pct * (c.timeLabels.length - 1));
-        this.applyHover(c, pct, c.timeLabels[index] ?? '-');
-      });
-  }
-
-  onChartMouseLeave(chart: TrendChart): void {
-    this.allCharts
-      .filter(c => c.group === chart.group)
-      .forEach(c => (c.hovered = false));
-  }
+  restartsChart: K8sChartCard = buildK8sCharts(null, undefined, [RESTARTS_CHART_SPEC])[0];
 
   /* ---------- Row 4: Cluster Events ---------- */
   clusterEvents: ClusterEvent[] = [];

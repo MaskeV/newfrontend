@@ -7,7 +7,8 @@ import { ExportService, ExportColumn } from '../../../../../../services/export.s
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { K8sApiService, K8sDateRange, K8sTimeRange, parseK8sTimeBucket } from '../../../../../../services/k8s-api.service';
-import { formatClock } from '../../../../../../services/k8s-data.util';
+import { buildK8sGrid, K8sChartCard, K8sChartGrid, k8sNumber, makeK8sCard } from '../../../../../../services/k8s-chart.util';
+import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface ResourceMetric {
   title: string;
@@ -20,30 +21,6 @@ interface ResourceMetric {
   hasPie: boolean;
   pieStyle: string;
   pieSegments: { label: string; text: string; color: string }[];
-}
-
-interface UsageSeries {
-  name: string;
-  color: string;
-  dashed: boolean;
-  data: (number | null)[];
-  hoverVal?: number;
-  hoverY?: number;
-}
-
-interface UsageChart {
-  title: string;
-  icon: string;
-  color: string;
-  unit: string;
-  series: UsageSeries[];
-  times: string[];
-  maxValue: number;
-  yTicks: { value: number; y: number }[];
-  hovered?: boolean;
-  hoverCursorX?: number;
-  hoverTime?: string;
-  tooltipLeft?: number;
 }
 
 interface WorkloadPodRow {
@@ -85,7 +62,7 @@ interface WorkloadLogRow {
 @Component({
   selector: 'app-workload-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, K8sTimeChartComponent],
   templateUrl: './workload-details.component.html',
   styleUrls: ['./workload-details.component.css'],
 })
@@ -101,6 +78,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   private dateRangeSubscription = new Subscription();
   private chartResponse: unknown;
   private chartDetail: Record<string, unknown> = {};
+  private chartRange: K8sTimeRange = 'Last 30 minutes';
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
   podsUnavailable = false;
   servicesUnavailable = false;
@@ -160,7 +138,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     { label: 'Workload Status', value: '-', icon: 'check', tone: 'tone-green', sub: 'Unavailable', danger: false },
   ];
 
-  usageCharts: UsageChart[] = [
+  usageCharts: K8sChartCard[] = [
     this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
     this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
   ];
@@ -240,7 +218,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
       next: response => {
         if (requestId !== this.loadId) return;
         this.loading = false;
-        this.applyWorkloadResponse(response);
+        this.applyWorkloadResponse(response, range);
       },
       error: error => {
         if (requestId !== this.loadId) return;
@@ -257,7 +235,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   }
 
   onViewAsChange(): void {
-    this.updateCharts(this.chartResponse, this.chartDetail);
+    this.updateCharts(this.chartResponse, this.chartDetail, this.chartRange);
   }
 
   private applyWorkloadResponse(response: {
@@ -268,11 +246,11 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     services: unknown;
     events: unknown;
     logs: unknown;
-  }): void {
+  }, range: K8sTimeRange): void {
     const detail = this.asRecord(response.detail);
     const count = this.asRecord(response.count);
     this.updateSummary(detail, count);
-    this.updateCharts(response.chart, detail);
+    this.updateCharts(response.chart, detail, range);
 
     const detailPods = Array.isArray(detail['pods']) ? detail['pods'] : null;
     const podRows = Array.isArray(response.pods) ? response.pods : detailPods;
@@ -305,10 +283,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
       this.emptyUsageChart('CPU Usage (% of request)', 'cpu', '#0ea5e9'),
       this.emptyUsageChart('Memory Usage (% of request)', 'memory', '#16a34a'),
     ];
-    this.netChart.series = [];
-    this.netChart.times = [];
-    this.netChart.maxValue = 100;
-    this.netChart.hovered = false;
+    this.netChart = this.emptyUsageChart('Network I/O', 'network', '#2f80ed');
     this.pods = [];
     this.services = [];
     this.events = [];
@@ -465,12 +440,11 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     };
   }
 
-  private updateCharts(chartResponse: unknown, detail: Record<string, unknown>): void {
+  private updateCharts(chartResponse: unknown, detail: Record<string, unknown>, range: K8sTimeRange): void {
     this.chartResponse = chartResponse;
     this.chartDetail = detail;
+    this.chartRange = range;
     const chart = this.asRecord(chartResponse);
-    const rawSeries = chart['series'];
-    const points = Array.isArray(rawSeries) ? rawSeries.map(point => this.asRecord(point)) : [];
 
     const cpu = this.asRecord(detail['cpu']);
     const memory = this.asRecord(detail['memory']);
@@ -478,126 +452,96 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const cpuLimit = this.readNumber(chart['cpuLimitCores']) ?? this.readNumber(cpu['limitCores']);
     const memoryRequest = this.readNumber(chart['memoryRequestBytes']) ?? this.readNumber(memory['requestBytes']);
     const memoryLimit = this.readNumber(chart['memoryLimitBytes']) ?? this.readNumber(memory['limitBytes']);
+
+    // Full bucket grid for the window: missing buckets stay as null (a gap), and the newest,
+    // still-filling bucket is kept. Nothing is trimmed, so a real 0 stays a 0.
+    const grid = buildK8sGrid(chartResponse, range);
     this.usageCharts = [
       this.metricChart(
-        'CPU Usage', 'cpu', '#0ea5e9', points, 'cpu_pct_of_request', 'cpu_pct_of_limit',
-        'cpu_usage_nanocores', cpuRequest, cpuLimit, 1_000_000, 'mCores',
+        grid, 'CPU Usage', 'cpu', '#0ea5e9', 'cpu_pct_of_request', 'cpu_pct_of_limit',
+        'cpu_usage_nanocores', cpuRequest, cpuLimit, 1_000_000, 1000, 'mCores',
         '#38bdf8', '#2f80ed', '#c026d3'
       ),
       this.metricChart(
-        'Memory Usage', 'memory', '#16a34a', points, 'memory_pct_of_request', 'memory_pct_of_limit',
-        'memory_working_set_bytes', memoryRequest, memoryLimit, 1_048_576, 'MiB',
+        grid, 'Memory Usage', 'memory', '#16a34a', 'memory_pct_of_request', 'memory_pct_of_limit',
+        'memory_working_set_bytes', memoryRequest, memoryLimit, 1_048_576, 1 / 1_048_576, 'MiB',
         '#38bdf8', '#c026d3', '#2f80ed'
       ),
     ];
 
-    const networkPoints = points.map(point => ({
-      time: this.formatChartTime(point['time_bucket']),
-      rx: this.readNumber(point['network_rx_bytes_per_sec']),
-      tx: this.readNumber(point['network_tx_bytes_per_sec']),
-    }));
-    const alignedNetworkPoints = networkPoints.filter(point => point.rx !== null || point.tx !== null);
-    const networkTimes = alignedNetworkPoints.map(point => point.time);
-    const rx = alignedNetworkPoints.map(point => point.rx === null ? null : point.rx * 8 / 1_000_000);
-    const tx = alignedNetworkPoints.map(point => point.tx === null ? null : point.tx * 8 / 1_000_000);
-    this.netChart = this.buildChart(
-      'Network I/O',
-      'network',
-      '#2f80ed',
-      networkTimes,
-      [
-        ...(rx.some(value => value !== null) ? [{ name: 'Incoming', color: '#f59e0b', dashed: false, data: rx }] : []),
-        ...(tx.some(value => value !== null) ? [{ name: 'Outgoing', color: '#2f80ed', dashed: false, data: tx }] : []),
-      ],
-      0,
-      'Mbps'
-    );
+    // bps / Kbps / Mbps from the data, so small traffic does not round down to 0
+    const rxKey = 'network_rx_bytes_per_sec';
+    const txKey = 'network_tx_bytes_per_sec';
+    const bits = (row: Record<string, unknown>, key: string) => {
+      const value = k8sNumber(row, key);
+      return value === null ? null : value * 8;
+    };
+    const peak = Math.max(0, ...grid.rows
+      .flatMap(row => row ? [bits(row, rxKey), bits(row, txKey)] : [])
+      .filter((value): value is number => value !== null));
+    const [divisor, unit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
+    const scaled = (key: string) => (row: Record<string, unknown>): number | null => {
+      const value = bits(row, key);
+      return value === null ? null : Number((value / (divisor as number)).toFixed(3));
+    };
+    this.netChart = makeK8sCard(grid, {
+      title: `Network I/O (${unit})`, icon: 'network', color: '#2f80ed', unit: ` ${unit}`
+    }, [
+      { name: 'Incoming', color: '#f59e0b', value: scaled(rxKey) },
+      { name: 'Outgoing', color: '#2f80ed', value: scaled(txKey) },
+    ]);
   }
 
   private metricChart(
+    grid: K8sChartGrid,
     title: string,
     icon: string,
     color: string,
-    points: Record<string, unknown>[],
     requestPercentKey: string,
     limitPercentKey: string,
     absoluteKey: string,
     request: number | null,
     limit: number | null,
     absoluteDivisor: number,
+    referenceFactor: number,
     absoluteUnit: string,
     usageColor: string,
     requestColor: string,
     limitColor: string
-  ): UsageChart {
-    const values = points
-      .map(point => {
-        const requestPercent = this.readNumber(point[requestPercentKey]);
-        const limitPercent = this.readNumber(point[limitPercentKey]);
-        const absoluteValue = this.readNumber(point[absoluteKey]);
-        const value = this.viewAs === 'request'
-          ? requestPercent
-          : this.viewAs === 'limit'
-            ? limitPercent
-            : absoluteValue === null ? null : absoluteValue / absoluteDivisor;
-        return { value, time: this.formatChartTime(point['time_bucket']) };
-      })
-      .filter((point): point is { value: number; time: string } => point.value !== null);
-    const unit = this.viewAs === 'absolute' ? absoluteUnit : '%';
-    const chartTitle = `${title} (${this.viewAs === 'absolute' ? absoluteUnit : `% of ${this.viewAs}`})`;
-    const series: UsageSeries[] = [];
-    if (values.length) {
-      series.push({ name: 'Usage', color: usageColor, dashed: false, data: values.map(point => point.value) });
-      if (this.viewAs === 'absolute') {
-        if (request !== null && request > 0) {
-          series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => request / absoluteDivisor) });
-        }
-        if (limit !== null && limit > 0) {
-          series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limit / absoluteDivisor) });
-        }
-      } else {
-        const requestLine = this.viewAs === 'request'
-          ? request !== null && request > 0 ? 100 : null
-          : request !== null && limit !== null && limit > 0 ? request / limit * 100 : null;
-        const limitLine = this.viewAs === 'request'
-          ? request !== null && limit !== null && request > 0 ? limit / request * 100 : null
-          : limit !== null && limit > 0 ? 100 : null;
-        if (requestLine !== null) {
-          series.push({ name: 'Request', color: requestColor, dashed: true, data: values.map(() => requestLine) });
-        }
-        if (limitLine !== null) {
-          series.push({ name: 'Limit', color: limitColor, dashed: true, data: values.map(() => limitLine) });
-        }
-      }
+  ): K8sChartCard {
+    const absolute = this.viewAs === 'absolute';
+    const usageKey = this.viewAs === 'request' ? requestPercentKey : this.viewAs === 'limit' ? limitPercentKey : absoluteKey;
+    const chartTitle = `${title} (${absolute ? absoluteUnit : `% of ${this.viewAs}`})`;
+
+    // Request / limit are flat reference lines, drawn across the whole window.
+    let requestLine: number | null;
+    let limitLine: number | null;
+    if (absolute) {
+      requestLine = request !== null && request > 0 ? request * referenceFactor : null;
+      limitLine = limit !== null && limit > 0 ? limit * referenceFactor : null;
+    } else if (this.viewAs === 'request') {
+      requestLine = request !== null && request > 0 ? 100 : null;
+      limitLine = request !== null && limit !== null && request > 0 ? limit / request * 100 : null;
+    } else {
+      requestLine = request !== null && limit !== null && limit > 0 ? request / limit * 100 : null;
+      limitLine = limit !== null && limit > 0 ? 100 : null;
     }
-    return this.buildChart(chartTitle, icon, color, values.map(point => point.time), series,
-      this.viewAs === 'absolute' ? 0 : 100, unit);
+
+    return makeK8sCard(grid, { title: chartTitle, icon, color, unit: absolute ? ` ${absoluteUnit}` : '%' }, [
+      {
+        name: 'Usage', color: usageColor, area: true,
+        value: row => {
+          const value = k8sNumber(row, usageKey);
+          return value === null ? null : absolute ? value / absoluteDivisor : value;
+        }
+      },
+      { name: 'Request', color: requestColor, dash: true, constant: requestLine },
+      { name: 'Limit', color: limitColor, dash: true, constant: limitLine },
+    ]);
   }
 
-  private buildChart(
-    title: string,
-    icon: string,
-    color: string,
-    times: string[],
-    series: UsageSeries[],
-    minimumScale = 100,
-    unit = '%'
-  ): UsageChart {
-    const maxData = series
-      .flatMap(item => item.data)
-      .reduce<number>((max, value) => value === null ? max : Math.max(max, value), 0);
-    const maxValue = minimumScale === 0
-      ? (maxData > 0 ? maxData * 1.1 : 1)
-      : Math.max(minimumScale, Math.ceil(maxData / 50) * 50);
-    const yTicks = [0, 40, 80, 120].map(y => ({
-      y,
-      value: Math.round(maxValue * (1 - y / 120)),
-    }));
-    return { title, icon, color, unit, times, series, maxValue, yTicks };
-  }
-
-  private emptyUsageChart(title: string, icon: string, color: string): UsageChart {
-    return this.buildChart(title, icon, color, [], []);
+  private emptyUsageChart(title: string, icon: string, color: string): K8sChartCard {
+    return makeK8sCard(null, { title, icon, color }, []);
   }
 
   private mapPod(value: unknown): WorkloadPodRow {
@@ -692,32 +636,12 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     return percent === null ? `${suffix} unavailable` : `${this.formatNumber(percent)}% ${suffix}`;
   }
 
-  private formatChartTime(value: unknown): string {
-    return formatClock(value);
-  }
-
   private formatDateTime(value: unknown): string {
     const parsed = parseK8sTimeBucket(value);
     return parsed ? parsed.toLocaleString() : this.displayValue(value);
   }
 
-  axisLabels(labels: string[]): string[] {
-    if (labels.length <= 8) return labels;
-    return Array.from({ length: 8 }, (_, index) =>
-      labels[Math.round(index * (labels.length - 1) / 7)]
-    );
-  }
-
-  netChart: UsageChart = {
-    title: 'Network I/O',
-    icon: 'network',
-    color: '#2f80ed',
-    unit: 'Mbps',
-    series: [],
-    times: [],
-    maxValue: 1,
-    yTicks: [],
-  };
+  netChart: K8sChartCard = this.emptyUsageChart('Network I/O', 'network', '#2f80ed');
 
   pods: WorkloadPodRow[] = [];
   logFilterText = '';
@@ -1244,125 +1168,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     if (this.isLogsFullscreen) {
       this.closeFullscreenLogs();
     }
-  }
-
-  line(data: (number | null)[], w: number, h: number, min = 0, max = 180): string {
-    const points = data
-      .map((value, index) => value === null ? null : { value, index })
-      .filter((point): point is { value: number; index: number } => point !== null);
-    if (!points.length) return '';
-    const lo = min;
-    const hi = max > min ? max : min + 1;
-    const point = (value: number, index: number): string => {
-      const x = data.length === 1 ? w / 2 : (index / Math.max(data.length - 1, 1)) * w;
-      const y = h - ((value - lo) / (hi - lo)) * h;
-      return `${x.toFixed(1)},${y.toFixed(1)}`;
-    };
-    if (points.length === 1) {
-      const [x, y] = point(points[0].value, points[0].index).split(',').map(Number);
-      return `${Math.max(0, x - 1).toFixed(1)},${y.toFixed(1)} ${Math.min(w, x + 1).toFixed(1)},${y.toFixed(1)}`;
-    }
-    return points.map(item => point(item.value, item.index)).join(' ');
-  }
-
-  area(data: (number | null)[], w: number, h: number, min = 0, max = 180): string {
-    if (!data.length) return '';
-    return `0,${h} ${this.line(data, w, h, min, max)} ${w},${h}`;
-  }
-
-  onChartMouseMove(event: MouseEvent, chart: UsageChart): void {
-    if (!chart.series.length) return;
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, mouseX / rect.width));
-
-    const svgX = +((pct * 700).toFixed(1));
-    let tooltipPct = pct * 100;
-    if (pct > 0.5) {
-      tooltipPct = Math.max(2, pct * 100 - 46);
-    } else {
-      tooltipPct = Math.min(54, pct * 100 + 4);
-    }
-
-    this.netChart.hovered = false;
-    this.usageCharts.forEach(c => {
-      c.hovered = c.series.length > 0;
-      if (!c.hovered) return;
-      c.hoverCursorX = svgX;
-      c.hoverTime = this.getTimeLabelForPct(pct, c.times);
-      c.tooltipLeft = tooltipPct;
-
-      c.series.forEach(s => {
-        if (!s.data.length) return;
-        const val = this.valueAtPercent(s.data, pct);
-        if (val === null) return;
-        s.hoverVal = +(val.toFixed(1));
-        s.hoverY = Math.max(4, Math.min(116, +((120 - (val / c.maxValue) * 120).toFixed(1))));
-      });
-    });
-  }
-
-  onChartMouseLeave(): void {
-    this.usageCharts.forEach(c => {
-      c.hovered = false;
-    });
-  }
-
-  onNetMouseMove(event: MouseEvent): void {
-    if (!this.netChart.series.length) return;
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, mouseX / rect.width));
-
-    const svgX = +((pct * 300).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct, this.netChart.times);
-
-    let tooltipPct = pct * 100;
-    if (pct > 0.45) {
-      tooltipPct = Math.max(2, pct * 100 - 58);
-    } else {
-      tooltipPct = Math.min(48, pct * 100 + 4);
-    }
-
-    this.usageCharts.forEach(c => (c.hovered = false));
-
-    this.netChart.hovered = true;
-    this.netChart.hoverCursorX = svgX;
-    this.netChart.hoverTime = timeLabel;
-    this.netChart.tooltipLeft = tooltipPct;
-
-    this.netChart.series.forEach(s => {
-      if (!s.data.length) return;
-      const val = this.valueAtPercent(s.data, pct);
-      if (val === null) return;
-      s.hoverVal = +(val.toFixed(4));
-      s.hoverY = Math.max(3, Math.min(97, +((100 - (val / this.netChart.maxValue) * 100).toFixed(1))));
-    });
-  }
-
-  onNetMouseLeave(): void {
-    this.netChart.hovered = false;
-  }
-
-  private getTimeLabelForPct(pct: number, labels: string[]): string {
-    if (!labels.length) return '-';
-    const index = Math.round(pct * (labels.length - 1));
-    return labels[index] || '-';
-  }
-
-  private valueAtPercent(data: (number | null)[], pct: number): number | null {
-    const position = pct * (data.length - 1);
-    let left = Math.floor(position);
-    let right = Math.ceil(position);
-    while (left >= 0 && data[left] === null) left--;
-    while (right < data.length && data[right] === null) right++;
-    if (left < 0) return right < data.length ? data[right] : null;
-    if (right >= data.length) return data[left];
-    if (left === right) return data[left];
-    const fraction = (position - left) / (right - left);
-    return data[left]! * (1 - fraction) + data[right]! * fraction;
   }
 
   goBack(): void {

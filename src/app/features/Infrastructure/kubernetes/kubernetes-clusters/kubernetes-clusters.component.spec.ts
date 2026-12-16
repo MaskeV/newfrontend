@@ -141,7 +141,8 @@ describe('KubernetesClustersComponent', () => {
     expect(component.nsRows).toEqual([{ name: 'default', value: 4, percent: 50 }]);
     expect(component.nsMeta.total).toBe('8');
     component.activeNsTab = 'Workloads';
-    expect(component.trendCharts[0].values).toEqual([49.91]);
+    expect(component.trendCharts[0].hasData).toBe(true);
+    expect(component.trendCharts[0].series[0].data.filter(v => v !== null)).toEqual([49.91]);
     expect(component.consumers[0].items[0].name).toBe('api');
     expect(component.consumers[0].items[0].request).toBe('0.25 cores');
     expect(component.consumers[0].items[0].limit).toBe('1.50 cores');

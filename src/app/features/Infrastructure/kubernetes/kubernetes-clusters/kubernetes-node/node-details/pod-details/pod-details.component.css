@@ -1268,3 +1268,7 @@ button, input, textarea {
 /* smaller dropdown font */
 select, option { font-size: 12px; font-family: inherit; }
 .log-filter { padding: 5px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #fff; color: #1e293b; max-width: 180px; }
+.chart-host {
+    width: 100%;
+    min-width: 0;
+}

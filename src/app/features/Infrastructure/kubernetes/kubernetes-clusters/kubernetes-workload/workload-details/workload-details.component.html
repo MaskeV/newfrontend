@@ -104,7 +104,7 @@
     </section>
 
     <!-- Resource analysis -->
-    <section class="panel">
+    <section class="panel" style="font-size: 12px;" >
         <div class="panel-head">
             <div>
                 <h2>Resource analysis</h2>
@@ -142,55 +142,17 @@
                         <span>{{ c.title }}</span>
                     </div>
                 </div>
-                <div class="line-chart">
-                    <div class="y-axis"><span *ngFor="let tick of c.yTicks">{{ tick.value }} {{ c.unit }}</span></div>
-                    <div class="svg-wrap" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave()">
-
-                        <!-- Tooltip Box (Animated: appears on graph hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="c.hovered" [style.left.%]="c.tooltipLeft"
-                            *ngIf="c.hovered">
-                            <div class="tooltip-time-header">{{ c.hoverTime }}</div>
-                            <div class="tooltip-row" *ngFor="let s of c.series">
-                                <span class="tooltip-dot" [style.background]="s.color"></span>
-                                <span class="tooltip-metric">{{ s.name }}</span>
-                                <span class="tooltip-value">{{ s.hoverVal }} {{ c.unit }}</span>
-                            </div>
-                        </div>
-
-                        <svg viewBox="0 0 700 120" preserveAspectRatio="none">
-                            <line *ngFor="let tick of c.yTicks" x1="0" [attr.y1]="tick.y" x2="700" [attr.y2]="tick.y"
-                                class="grid" />
-                            <ng-container *ngFor="let s of c.series">
-                                <polyline [attr.points]="line(s.data, 700, 120, 0, c.maxValue)" fill="none"
-                                    [attr.stroke]="s.color" stroke-width="1.5"
-                                    [attr.stroke-dasharray]="s.dashed ? '5 4' : null" />
-                            </ng-container>
-                            <polygon *ngIf="c.series.length && (c.series[0]?.data?.length ?? 0) > 1"
-                                [attr.points]="area(c.series[0]?.data ?? [], 700, 120, 0, c.maxValue)"
-                                fill="#38bdf8" opacity="0.15" />
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="c.hovered" class="chart-guide-line" [class.visible]="c.hovered"
-                                [attr.x1]="c.hoverCursorX" y1="0" [attr.x2]="c.hoverCursorX" y2="120"
-                                [attr.stroke]="c.color || '#38bdf8'" stroke-dasharray="4 3" stroke-width="1.5" />
-
-                            <!-- Active points on vertical line (Animated: only on hover) -->
-                            <ng-container *ngIf="c.hovered">
-                                <circle *ngFor="let s of c.series; let idx = index" class="chart-active-dot"
-                                    [class.pulse-dot]="idx === 0" [attr.cx]="c.hoverCursorX" [attr.cy]="s.hoverY"
-                                    [attr.r]="idx === 0 ? 5 : 4" [attr.fill]="s.color" stroke="#ffffff"
-                                    stroke-width="1.5" />
-                            </ng-container>
-                        </svg>
-                    </div>
-                    <div class="x-axis"><span *ngFor="let t of axisLabels(c.times)">{{ t }}</span></div>
+                <div class="chart-host" *ngIf="c.hasData">
+                    <app-k8s-time-chart [times]="c.times" [series]="c.series" [stepMs]="c.stepMs" [unit]="c.unit"
+                        [windowStart]="c.windowStart" [windowEnd]="c.windowEnd" [partialFirst]="c.partialFirst"
+                        [partialLast]="c.partialLast" [yMax]="c.yMax" [integer]="c.integer" [height]="150"></app-k8s-time-chart>
                 </div>
-                <div class="empty-state" *ngIf="!c.series.length">
+                <div class="empty-state" *ngIf="!c.hasData">
                     Usage data is not available.
                 </div>
                 <div class="legend">
                     <span *ngFor="let s of c.series">
-                        <em [style.color]="s.color">{{ s.dashed ? '╌◆╌' : '━◆━' }}</em> {{ s.name }}
+                        <em [style.color]="s.color">{{ s.dash ? '╌◆╌' : '━◆━' }}</em> {{ s.name }}
                     </span>
                 </div>
             </div>
@@ -253,52 +215,20 @@
                             <path [attr.d]="icons['network']" />
                         </svg>
                     </span>
-                    <span>Network I/O</span>
+                    <span>{{ netChart.title }}</span>
                 </div>
             </div>
-            <div class="line-chart small">
-                <div class="y-axis"><span *ngFor="let y of [netChart.maxValue, netChart.maxValue * 0.66, netChart.maxValue * 0.33, 0]">{{ y | number:'1.0-4' }} Mbps</span>
-                </div>
-                <div class="svg-wrap" (mousemove)="onNetMouseMove($event)" (mouseleave)="onNetMouseLeave()">
-
-                    <!-- Tooltip Box (Animated: appears on graph hover) -->
-                    <div class="chart-tooltip-box" [class.visible]="netChart.hovered"
-                        [style.left.%]="netChart.tooltipLeft" *ngIf="netChart.hovered">
-                        <div class="tooltip-time-header">{{ netChart.hoverTime }}</div>
-                        <div class="tooltip-row" *ngFor="let s of netChart.series">
-                            <span class="tooltip-dot" [style.background]="s.color"></span>
-                            <span class="tooltip-metric">{{ s.name }}</span>
-                            <span class="tooltip-value">{{ s.hoverVal | number:'1.0-4' }} Mbps</span>
-                        </div>
-                    </div>
-
-                    <svg viewBox="0 0 300 100" preserveAspectRatio="none">
-                        <line *ngFor="let y of [0,33,66,100]" x1="0" [attr.y1]="y" x2="300" [attr.y2]="y"
-                            class="grid" />
-                        <polyline *ngFor="let s of netChart.series" [attr.points]="line(s.data, 300, 100, 0, netChart.maxValue)"
-                            fill="none" [attr.stroke]="s.color" stroke-width="1.5" />
-
-                        <!-- Vertical guide line (Animated: only on hover) -->
-                        <line *ngIf="netChart.hovered" class="chart-guide-line" [class.visible]="netChart.hovered"
-                            [attr.x1]="netChart.hoverCursorX" y1="0" [attr.x2]="netChart.hoverCursorX" y2="100"
-                            stroke="#2f80ed" stroke-dasharray="4 3" stroke-width="1.2" />
-
-                        <!-- Active points on vertical line (Animated: only on hover) -->
-                        <ng-container *ngIf="netChart.hovered">
-                            <circle *ngFor="let s of netChart.series; let idx = index" class="chart-active-dot"
-                                [class.pulse-dot]="idx === 0" [attr.cx]="netChart.hoverCursorX" [attr.cy]="s.hoverY"
-                                [attr.r]="idx === 0 ? 4.5 : 3.5" [attr.fill]="s.color" stroke="#ffffff"
-                                stroke-width="1.5" />
-                        </ng-container>
-                    </svg>
-                </div>
-                <div class="x-axis"><span *ngFor="let t of axisLabels(netChart.times)">{{ t }}</span></div>
+            <div class="chart-host" *ngIf="netChart.hasData">
+                <app-k8s-time-chart [times]="netChart.times" [series]="netChart.series" [stepMs]="netChart.stepMs"
+                    [unit]="netChart.unit" [windowStart]="netChart.windowStart" [windowEnd]="netChart.windowEnd"
+                    [partialFirst]="netChart.partialFirst" [partialLast]="netChart.partialLast"
+                    [yMax]="netChart.yMax" [integer]="netChart.integer" [height]="130"></app-k8s-time-chart>
             </div>
-            <div class="empty-state" *ngIf="!netChart.series.length">
+            <div class="empty-state" *ngIf="!netChart.hasData">
                 Network data is not available.
             </div>
             <div class="legend">
-                <span *ngFor="let s of netChart.series"><em [style.color]="s.color">━</em> {{ s.name }} (Mbps)</span>
+                <span *ngFor="let s of netChart.series"><em [style.color]="s.color">━</em> {{ s.name }}</span>
             </div>
         </div>
     </section>

@@ -8,17 +8,18 @@ import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../../services/date.service';
 import {
   dash,
-  getK8sChartTickIndexes,
   K8S_TIME_RANGES,
   K8sApiService,
   K8sDateRange,
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../../services/k8s-api.service';
+import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../../services/k8s-chart.util';
 import {
-  asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, formatCpu, MEM_ABSOLUTE_NAMES,
-  MEM_ABSOLUTE_PATTERN, niceMax, numberOf, readSeries, round, toMiB, toMillicores
+  asRows, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatCpu, MEM_ABSOLUTE_NAMES,
+  MEM_ABSOLUTE_PATTERN, numberOf, Rec, round, toMiB, toMillicores
 } from '../../../../../../../services/k8s-data.util';
+import { K8sTimeChartComponent } from '../../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface Container {
   name: string;
@@ -85,7 +86,7 @@ const size = (value: number | null | undefined) => {
 @Component({
   selector: 'app-pod-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, K8sTimeChartComponent],
   templateUrl: './pod-details.component.html',
   styleUrls: ['./pod-details.component.css']
 })
@@ -296,9 +297,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       const chart: any = data.chart || {};
       const chartSeries = chart.series ?? chart.serviceResponse?.series;
       const points: any[] = Array.isArray(chartSeries) ? chartSeries : [];
-      const series = (field: string) => points
-        .filter(point => typeof point[field] === 'number' && Number.isFinite(point[field]))
-        .map(point => point[field] as number);
 
       const filesystemBreakdown = podBreakdown.filesystem || {};
       const filesystemParts = [
@@ -347,7 +345,10 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
           : { value: '-', unit: '', pct: '' };
       this.filesystemBreakdownTitle = this.breakdownTitle('Filesystem Breakdown', this.filesystemBreakdown);
 
-      const rows = asRows(chartSeries);
+      // Full bucket grid for the window: missing buckets stay as null (a gap), and the newest,
+      // still-filling bucket is kept. Nothing is trimmed, so a real 0 stays a 0.
+      const grid = buildK8sGrid(chart, range);
+      const hasField = (key: string) => grid.rows.some(row => row !== null && k8sNumber(row, key) !== null);
       const basis = (preferred: unknown, request: unknown, limit: unknown): 'request' | 'limit' | null => {
         if (preferred === 'request' || preferred === 'limit') return preferred;
         if ((numberOf(request) ?? 0) > 0) return 'request';
@@ -363,16 +364,16 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
         pattern: RegExp,
         scale: (v: number, key: string) => number,
         unit: string
-      ) => {
+      ): { unit: string; basis: string | null; key: string | undefined; scale: (v: number, key: string) => number } => {
         const selectedBasis = basis(preferredBasis, request, limit);
         const candidateBases: ('request' | 'limit')[] = selectedBasis
           ? [selectedBasis, selectedBasis === 'request' ? 'limit' : 'request']
           : ['request', 'limit'];
         for (const candidate of this.viewAs === 'absolute' ? [] : candidateBases) {
-          const pct = readSeries(rows, [`${resource}_pct_of_${candidate}`]);
-          if (pct.length) return { unit: '%', basis: candidate, points: pct };
+          const key = `${resource}_pct_of_${candidate}`;
+          if (hasField(key)) return { unit: '%', basis: candidate, key, scale: v => v };
         }
-        return { unit, basis: null, points: readSeries(rows, names, pattern, scale) };
+        return { unit, basis: null, key: findK8sField(grid, names, pattern), scale };
       };
       const cpuUsage = usage('cpu', this.viewAs === 'absolute' ? null : this.viewAs, chart.cpuRequestCores, chart.cpuLimitCores,
         CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores');
@@ -382,31 +383,44 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.memUnit = memUsage.unit;
       this.cpuBasisLabel = cpuUsage.basis ?? '';
       this.memBasisLabel = memUsage.basis ?? '';
-      this.cpuUsageSeries = cpuUsage.points.map(p => round(p.value));
-      this.memUsageSeries = memUsage.points.map(p => round(p.value));
-      // pick Kbps/Mbps from the data, so small traffic doesn't round down to 0
-      const rxBits = series('network_rx_bytes_per_sec').map(v => v * 8);
-      const txBits = series('network_tx_bytes_per_sec').map(v => v * 8);
-      const peak = Math.max(0, ...rxBits, ...txBits);
-      const [netDiv, netUnit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
-      this.networkUnit = netUnit as string;
-      this.networkIncoming = rxBits.map(v => Number((v / (netDiv as number)).toFixed(3)));
-      this.networkOutgoing = txBits.map(v => Number((v / (netDiv as number)).toFixed(3)));
-      this.xLabels = getK8sChartTickIndexes(points.length).map(index => formatClock(points[index].time_bucket));
       this.cpuRequestsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'request');
       this.cpuLimitsLine = this.referenceLine(this.cpuUnit, this.cpuBasisLabel, chart.cpuRequestCores, chart.cpuLimitCores, 'limit');
       this.memRequestsLine = this.referenceLine(this.memUnit, this.memBasisLabel, chart.memoryRequestBytes, chart.memoryLimitBytes, 'request');
       this.memLimitsLine = this.referenceLine(this.memUnit, this.memBasisLabel, chart.memoryRequestBytes, chart.memoryLimitBytes, 'limit');
-      this.chartHover.cpu.requests = this.cpuRequestsLine ?? 0;
-      this.chartHover.cpu.limits = this.cpuLimitsLine ?? 0;
-      this.chartHover.mem.requests = this.memRequestsLine ?? 0;
-      this.chartHover.mem.limits = this.memLimitsLine ?? 0;
-      this.cpuYMax = niceMax([...this.cpuUsageSeries, this.cpuLimitsLine ?? 0], this.cpuUnit === '%' ? 100 : 0);
-      this.memYMax = niceMax([...this.memUsageSeries, this.memLimitsLine ?? 0], this.memUnit === '%' ? 100 : 0);
-      this.cpuYTicks = axisTicks(this.cpuYMax);
-      this.memYTicks = axisTicks(this.memYMax);
-      this.networkYMax = niceMax([...this.networkIncoming, ...this.networkOutgoing]);
-      this.networkYTicks = axisTicks(this.networkYMax);
+
+      const usageValue = (u: { key: string | undefined; scale: (v: number, key: string) => number }) => (row: Rec): number | null => {
+        const value = k8sNumber(row, u.key);
+        return value === null ? null : round(u.scale(value, u.key as string));
+      };
+      const axisUnit = (unit: string) => (unit === '%' ? '%' : ` ${unit}`);
+      this.cpuChart = makeK8sCard(grid, { title: 'CPU Usage', color: '#2563eb', unit: axisUnit(this.cpuUnit) }, [
+        { name: 'CPU usage', color: '#2563eb', area: true, value: usageValue(cpuUsage) },
+        { name: 'CPU requests', color: '#a855f7', dash: true, constant: this.cpuRequestsLine },
+        { name: 'CPU limits', color: '#ec4899', dash: true, constant: this.cpuLimitsLine },
+      ]);
+      this.memChart = makeK8sCard(grid, { title: 'Memory Usage', color: '#16a34a', unit: axisUnit(this.memUnit) }, [
+        { name: 'Memory usage', color: '#16a34a', area: true, value: usageValue(memUsage) },
+        { name: 'Memory requests', color: '#a855f7', dash: true, constant: this.memRequestsLine },
+        { name: 'Memory limits', color: '#ec4899', dash: true, constant: this.memLimitsLine },
+      ]);
+
+      // pick bps/Kbps/Mbps from the data, so small traffic doesn't round down to 0
+      const rxKey = 'network_rx_bytes_per_sec';
+      const txKey = 'network_tx_bytes_per_sec';
+      const bits = (row: Rec, key: string) => { const v = k8sNumber(row, key); return v === null ? null : v * 8; };
+      const peak = Math.max(0, ...grid.rows
+        .flatMap(row => row ? [bits(row, rxKey), bits(row, txKey)] : [])
+        .filter((v): v is number => v !== null));
+      const [netDiv, netUnit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
+      this.networkUnit = netUnit as string;
+      const scaled = (key: string) => (row: Rec): number | null => {
+        const v = bits(row, key);
+        return v === null ? null : Number((v / (netDiv as number)).toFixed(3));
+      };
+      this.netChart = makeK8sCard(grid, { title: `Network I/O (${netUnit})`, color: '#f97316', unit: ` ${netUnit}` }, [
+        { name: 'Incoming', color: '#f97316', value: scaled(rxKey) },
+        { name: 'Outgoing', color: '#16a0ae', value: scaled(txKey) },
+      ]);
 
 
 
@@ -524,119 +538,19 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   status = { state: '-', detail: '-' };
   node = { name: '-', ip: '-' };
 
-  // ---- Line chart series (values are % of allocated, plotted on a 0-360 scale) ----
+  // ---- Line charts ----
   cpuUnit = '%';
   memUnit = '%';
   cpuBasisLabel = 'request';
   memBasisLabel = 'request';
-  cpuUsageSeries: number[] = [];
   cpuRequestsLine: number | null = null;
   cpuLimitsLine: number | null = null;
-  cpuYMax = 360;
-  cpuYTicks = [0, 120, 240, 360];
-
-  memUsageSeries: number[] = [];
   memRequestsLine: number | null = null;
   memLimitsLine: number | null = null;
-  memYMax = 180;
-  memYTicks = [0, 60, 120, 180];
-
   networkUnit = 'Mbps';
-  networkIncoming: number[] = [];
-  networkOutgoing: number[] = [];
-  networkYMax = 200;
-  networkYTicks = [0, 100, 200];
-
-  xLabels: string[] = [];
-
-  // ---- Hover tooltips state ----
-  chartHover = {
-    hovered: false,
-    hoverCursorX: 0,
-    time: '',
-    tooltipLeft: 0,
-    activeChart: 'cpu' as 'cpu' | 'mem' | 'net',
-    cpu: {
-      usage: 0,
-      requests: 0,
-      limits: 0,
-      y: 0
-    },
-    mem: {
-      usage: 0,
-      requests: 0,
-      limits: 0,
-      y: 0
-    },
-    net: {
-      incoming: 0,
-      outgoing: 0,
-      incomingY: 0,
-      outgoingY: 0
-    }
-  };
-
-  onChartMouseMove(event: MouseEvent, chartType: 'cpu' | 'mem' | 'net'): void {
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, mouseX / (rect.width || 1)));
-
-    const W = 500;
-    const svgX = +((pct * W).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct);
-
-    let tooltipPct = pct * 100;
-    if (pct > 0.5) {
-      tooltipPct = Math.max(2, pct * 100 - 44);
-    } else {
-      tooltipPct = Math.min(56, pct * 100 + 4);
-    }
-
-    this.chartHover.hovered = true;
-    this.chartHover.activeChart = chartType;
-    this.chartHover.hoverCursorX = svgX;
-    this.chartHover.time = timeLabel;
-    this.chartHover.tooltipLeft = tooltipPct;
-
-    // CPU interpolated
-    const cpuVal = this.interpolateSeries(this.cpuUsageSeries, pct);
-    this.chartHover.cpu.usage = +(cpuVal.toFixed(1));
-    this.chartHover.cpu.y = +(this.lineY(this.chartHover.cpu.usage, this.cpuYMax).toFixed(1));
-
-    // Mem interpolated
-    const memVal = this.interpolateSeries(this.memUsageSeries, pct);
-    this.chartHover.mem.usage = +(memVal.toFixed(1));
-    this.chartHover.mem.y = +(this.lineY(this.chartHover.mem.usage, this.memYMax).toFixed(1));
-
-    // Net incoming & outgoing interpolated
-    const inVal = this.interpolateSeries(this.networkIncoming, pct);
-    const outVal = this.interpolateSeries(this.networkOutgoing, pct);
-    this.chartHover.net.incoming = +(inVal.toFixed(2));
-    this.chartHover.net.outgoing = +(outVal.toFixed(2));
-    this.chartHover.net.incomingY = +(this.lineY(this.chartHover.net.incoming, this.networkYMax).toFixed(1));
-    this.chartHover.net.outgoingY = +(this.lineY(this.chartHover.net.outgoing, this.networkYMax).toFixed(1));
-  }
-
-  onChartMouseLeave(): void {
-    this.chartHover.hovered = false;
-  }
-
-  private interpolateSeries(series: number[], pct: number): number {
-    if (!series || series.length === 0) return 0;
-    if (series.length === 1) return series[0];
-    const idxFloat = pct * (series.length - 1);
-    const idxLow = Math.floor(idxFloat);
-    const idxHigh = Math.min(series.length - 1, Math.ceil(idxFloat));
-    const fraction = idxFloat - idxLow;
-    return series[idxLow] * (1 - fraction) + series[idxHigh] * fraction;
-  }
-
-  private getTimeLabelForPct(pct: number): string {
-    if (!this.xLabels.length) return '-';
-    const index = Math.min(this.xLabels.length - 1, Math.round(pct * (this.xLabels.length - 1)));
-    return this.xLabels[index];
-  }
+  cpuChart: K8sChartCard = makeK8sCard(null, { title: 'CPU Usage', color: '#2563eb' }, []);
+  memChart: K8sChartCard = makeK8sCard(null, { title: 'Memory Usage', color: '#16a34a' }, []);
+  netChart: K8sChartCard = makeK8sCard(null, { title: 'Network I/O', color: '#f97316' }, []);
 
   // ---- Donuts ----
   cpuBreakdown: DonutSegment[] = [];
@@ -894,27 +808,6 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   }
 
   // ---- Helpers ----
-  buildPolyline(series: number[], yMax: number, width = 500, height = 150): string {
-    if (!series.length) return '';
-    return series
-      .map((v, i) => {
-        const x = series.length === 1 ? 0 : (i * width) / (series.length - 1);
-        const y = height - (v / yMax) * height;
-        // A single sample is drawn as a flat line so it is still visible.
-        return series.length === 1 ? `0,${y.toFixed(1)} ${width},${y.toFixed(1)}` : `${x.toFixed(1)},${y.toFixed(1)}`;
-      })
-      .join(' ');
-  }
-
-  buildAreaPath(series: number[], yMax: number, width = 500, height = 150): string {
-    const line = this.buildPolyline(series, yMax, width, height);
-    return line ? `0,${height} ${line} ${width},${height}` : '';
-  }
-
-  lineY(value: number | null, yMax: number, height = 150): number {
-    return value == null ? 0 : height - (value / yMax) * height;
-  }
-
   /** Shrinks the centre number as it gets longer, so it never spills out of the hole. */
   centerFontSize(value: string): number {
     const len = (value ?? '').length;

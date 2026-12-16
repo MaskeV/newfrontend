@@ -6,40 +6,14 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
-import { getK8sChartTickIndexes, K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../services/k8s-api.service';
+import { K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../services/k8s-api.service';
+import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../services/k8s-chart.util';
+import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 import {
-  trimTrailingEmpty, asRecord, asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
-  MEM_ABSOLUTE_PATTERN, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round, textOf, TimedValue, toMbps, toMiB,
+  asRecord, asRows, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatDateTime, MEM_ABSOLUTE_NAMES,
+  MEM_ABSOLUTE_PATTERN, numberOf, pick, pickNumber, Rec, round, textOf, toMbps, toMiB,
   toMillicores,
 } from '../../../../../../services/k8s-data.util';
-
-interface Series {
-  name: string;
-  color: string;
-  d: string;
-  data?: number[];
-  max?: number;
-  hoverVal?: number | string;
-  hoverY?: number;
-  areaD?: string;
-  dashed?: boolean;
-  marker?: boolean;
-}
-
-interface LineChart {
-  title: string;
-  icon: string;
-  color: string;
-  unit?: string;
-  y: string[];
-  x: string[];
-  times: string[];
-  series: Series[];
-  hovered?: boolean;
-  hoverCursorX?: number;
-  hoverTime?: string;
-  tooltipLeft?: number;
-}
 
 interface DonutSeg {
   color: string;
@@ -61,53 +35,6 @@ interface DonutChart {
 /* ---------- chart helpers ---------- */
 const CIRCUMFERENCE = 2 * Math.PI * 40;
 const SLICE_COLORS = ['#2f80ed', '#10b981', '#f59e0b', '#a855f7', '#ec4899', '#cbd5e1'];
-
-const linePath = (vals: number[], max: number): string => {
-  // A single sample is drawn as a flat line so it is still visible.
-  const points = vals.length === 1 ? [vals[0], vals[0]] : vals;
-  // NaN = no value in that bucket: leave a gap and start a new segment after it.
-  return points
-    .map((v, i) => {
-      if (!Number.isFinite(v)) return '';
-      const x = (i / (points.length - 1)) * 100;
-      const y = 100 - Math.min(Math.max(v / max, 0), 1) * 100;
-      return `${i && Number.isFinite(points[i - 1]) ? 'L' : 'M'}${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(' ');
-};
-
-interface ChartInput {
-  name: string;
-  color: string;
-  points: TimedValue[];
-  dashed?: boolean;
-  area?: boolean;
-}
-
-const makeChart = (title: string, icon: string, color: string, unit: string, inputs: ChartInput[], floor = 0): LineChart => {
-  const present = inputs.filter(i => i.points.some(p => Number.isFinite(p.value)));
-  const max = niceMax(present.flatMap(i => i.points.map(p => p.value)).filter(Number.isFinite), floor);
-  const longest = present.reduce<TimedValue[]>((a, i) => (i.points.length > a.length ? i.points : a), []);
-  const times = longest.map(p => p.time);
-  return {
-    title,
-    icon,
-    color,
-    unit,
-    y: present.length ? axisTicks(max).reverse().map(t => (unit ? `${t} ${unit}` : `${t}`)) : [],
-    x: getK8sChartTickIndexes(times.length, 6).map(i => times[i]),
-    times,
-    series: present.map(input => {
-      const data = input.points.map(p => p.value);
-      const d = linePath(data, max);
-      return {
-        name: input.name, color: input.color, d, data, max,
-        dashed: input.dashed,
-        areaD: input.area ? `${d} L100,100 L0,100 Z` : undefined,
-      };
-    }),
-  };
-};
 
 /** Ring chart from named amounts; zero and missing slices are left out. */
 const makeDonut = (
@@ -147,19 +74,17 @@ const topSlices = (rows: Rec[], key: string): { label: string; v: number; color:
 
 const millicores = (v: number) => `${round(v)} mCores`;
 
-const emptyChart = (title: string, icon: string, color: string) => makeChart(title, icon, color, '', []);
+const emptyChart = (title: string, icon: string, color: string) => makeK8sCard(null, { title, icon, color }, []);
 const emptyDonut = (title: string, icon: string) => makeDonut(title, icon, '-', '', '', [], String);
 
 @Component({
   selector: 'app-namespace-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, K8sTimeChartComponent],
   templateUrl: './namespace-details.component.html',
   styleUrls: ['./namespace-details.component.css'],
 })
 export class NamespaceDetailsComponent implements OnInit, OnDestroy {
-  gridLines = [0, 33.33, 66.66, 100];
-
   crumbs = ['Kubernetes', 'aks-live', 'Namespaces'];
 
   ns = { name: '', status: '-', cluster: '', created: '-', age: '-', labels: '' };
@@ -185,13 +110,14 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   stats: { label: string; value: string; sub: string; ok: boolean; icon: string; bg: string; color: string }[] = [];
 
   /* ---------- charts ---------- */
-  cpuChart: LineChart = emptyChart('CPU Usage', 'cpu', '#1e88e5');
-  memChart: LineChart = emptyChart('Memory Usage', 'memory', '#22a45d');
-  podsChart: LineChart = emptyChart('Pods', 'cube', '#8b3ff0');
-  netChart: LineChart = emptyChart('Network I/O', 'network', '#1e88e5');
+  cpuChart: K8sChartCard = emptyChart('CPU Usage', 'cpu', '#1e88e5');
+  memChart: K8sChartCard = emptyChart('Memory Usage', 'memory', '#22a45d');
+  podsChart: K8sChartCard = emptyChart('Pods', 'cube', '#8b3ff0');
+  netChart: K8sChartCard = emptyChart('Network I/O', 'network', '#1e88e5');
   resourceView: 'request' | 'limit' | 'absolute' = 'request';
   aggregation = 'none';
   private chartData: Rec = {};
+  private chartRange: K8sTimeRange = 'Last 30 minutes';
   cpuDonut: DonutChart = emptyDonut('CPU by workload', 'cpu');
   memDonut: DonutChart = emptyDonut('Memory by workload', 'memory');
   fsDonut: DonutChart = emptyDonut('Persistent storage', 'disk');
@@ -875,12 +801,12 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
-      this.apply(data);
+      this.apply(data, range);
       this.unavailableSections = Object.entries(data).filter(([, v]) => v === null).map(([k]) => k);
     });
   }
 
-  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'services' | 'pvcs' | 'quotas' | 'events' | 'logs', unknown>>): void {
+  private apply(data: Partial<Record<'details' | 'counts' | 'chart' | 'workloads' | 'services' | 'pvcs' | 'quotas' | 'events' | 'logs', unknown>>, range: K8sTimeRange = this.requestRange): void {
     this.unavailableSections = [];
     const info: Rec = { ...asRecord(data.counts), ...asRecord(data.details) };
     const workloadRows = asRows(data.workloads).filter(r => !r['namespace'] || r['namespace'] === this.ns.name);
@@ -927,7 +853,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     this.wlPage = this.svcPage = this.pvcPage = this.quotaPage = this.evPage = this.logPage = 1;
 
     this.buildStats(workloadRows, data);
-    this.buildCharts(asRecord(data.chart));
+    this.buildCharts(asRecord(data.chart), range);
     this.buildDonuts(workloadRows, pvcRows);
   }
 
@@ -965,55 +891,66 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     ];
   }
 
-  private buildCharts(chart: Rec): void {
+  private buildCharts(chart: Rec, range: K8sTimeRange): void {
     this.chartData = chart;
-    const points = trimTrailingEmpty(asRows(chart['series']));
+    this.chartRange = range;
+    // Full bucket grid for the window: missing buckets stay as null (a gap), and the newest,
+    // still-filling bucket is kept. Nothing is trimmed, so a real 0 stays a 0.
+    const grid = buildK8sGrid(chart, range);
+    const isAbsolute = this.resourceView === 'absolute';
+
     const usage = (title: string, icon: string, color: string, line: string, label: string, pctName: string,
       names: string[], pattern: RegExp, scale: (v: number, key: string) => number, unit: string,
-      usageKey: string, request: [string, string], limit: [string, string], factor: number) => {
-      const isAbsolute = this.resourceView === 'absolute';
-      const values = isAbsolute
-        ? readSeries(points, names, pattern, scale)
-        : readSeries(points, [`${pctName}_of_${this.resourceView}`]);
+      request: [string, string], limit: [string, string], factor: number): K8sChartCard => {
+      const usageKey = isAbsolute ? findK8sField(grid, names, pattern) : `${pctName}_of_${this.resourceView}`;
       const viewLabel = isAbsolute ? unit : `% of ${this.resourceView}`;
-      // Rows behind the usage points, so all three lines share the same time positions.
-      const rows = points.filter(p => numberOf(p[isAbsolute ? usageKey : `${pctName}_of_${this.resourceView}`]) !== null);
       // Per-bucket value; the single current value is used only if the API has no per-bucket field.
-      const amount = (row: Rec, [bucketKey, currentKey]: [string, string]) =>
-        numberOf(bucketKey in row ? row[bucketKey] : chart[currentKey]);
-      const reference = (keys: [string, string]) => values.map((point, i) => {
-        const value = amount(rows[i], keys);
-        const base = isAbsolute ? null : amount(rows[i], this.resourceView === 'request' ? request : limit);
-        const y = value === null ? NaN
-          : isAbsolute ? value * factor
-            : base ? value / base * 100 : NaN;
-        return { ...point, value: round(y) };
-      });
-      return makeChart(`${title} (${viewLabel})`, icon, color, isAbsolute ? unit : '%', [
-        { name: label, color: line, area: true, points: values.map(p => ({ ...p, value: round(p.value) })) },
-        { name: 'Request', color: '#f59e0b', dashed: true, points: reference(request) },
-        { name: 'Limit', color: '#ef4444', dashed: true, points: reference(limit) },
+      const amount = (row: Rec, payload: Rec, [bucketKey, currentKey]: [string, string]) =>
+        numberOf(bucketKey in row ? row[bucketKey] : payload[currentKey]);
+      const reference = (keys: [string, string]) => (row: Rec, payload: Rec): number | null => {
+        const value = amount(row, payload, keys);
+        const base = isAbsolute ? null : amount(row, payload, this.resourceView === 'request' ? request : limit);
+        const y = value === null ? null : isAbsolute ? value * factor : base ? value / base * 100 : null;
+        return y === null ? null : round(y);
+      };
+      return makeK8sCard(grid, {
+        title: `${title} (${viewLabel})`, icon, color, unit: isAbsolute ? ` ${unit}` : '%'
+      }, [
+        {
+          name: label, color: line, area: true,
+          value: row => { const v = k8sNumber(row, usageKey); return v === null ? null : round(isAbsolute ? scale(v, usageKey as string) : v); }
+        },
+        { name: 'Request', color: '#f59e0b', dash: true, value: reference(request) },
+        { name: 'Limit', color: '#ef4444', dash: true, value: reference(limit) },
       ]);
     };
     this.cpuChart = usage('CPU Usage', 'cpu', '#1e88e5', '#38a9f0', 'CPU usage', 'cpu_pct',
-      CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores', 'cpu_usage_nanocores',
+      CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, toMillicores, 'mCores',
       ['cpu_request_cores', 'cpuRequestCores'], ['cpu_limit_cores', 'cpuLimitCores'], 1000);
     this.memChart = usage('Memory Usage', 'memory', '#22a45d', '#2fc26f', 'Memory usage', 'memory_pct',
-      MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB', 'memory_working_set_bytes',
+      MEM_ABSOLUTE_NAMES, MEM_ABSOLUTE_PATTERN, toMiB, 'MiB',
       ['memory_request_bytes', 'memoryRequestBytes'], ['memory_limit_bytes', 'memoryLimitBytes'], 1 / 1024 ** 2);
-    this.podsChart = makeChart('Pods', 'cube', '#8b3ff0', '', [
-      { name: 'Desired pods', color: '#9b3cf0', points: readSeries(points, ['pods_desired', 'desired_pods']) },
-      { name: 'Running pods', color: '#1fc3e6', points: readSeries(points, ['pods_running', 'running_pods'], /^(pod_count|pods)$/i) },
+
+    const desiredKey = findK8sField(grid, ['pods_desired', 'desired_pods']);
+    const runningKey = findK8sField(grid, ['pods_running', 'running_pods'], /^(pod_count|pods)$/i);
+    this.podsChart = makeK8sCard(grid, { title: 'Pods', icon: 'cube', color: '#8b3ff0', integer: true }, [
+      { name: 'Desired pods', color: '#9b3cf0', value: row => k8sNumber(row, desiredKey) },
+      { name: 'Running pods', color: '#1fc3e6', value: row => k8sNumber(row, runningKey) },
     ]);
+
     // pick bps/Kbps/Mbps from the data, so small traffic doesn't round down to 0
-    const bits = (field: string) => readSeries(points, [field], undefined, v => v * 8);
-    const rxBits = bits('network_rx_bytes_per_sec'), txBits = bits('network_tx_bytes_per_sec');
-    const peak = Math.max(0, ...rxBits.map(p => p.value), ...txBits.map(p => p.value));
+    const rxKey = 'network_rx_bytes_per_sec', txKey = 'network_tx_bytes_per_sec';
+    const bits = (row: Rec, key: string) => { const v = k8sNumber(row, key); return v === null ? null : v * 8; };
+    const peak = Math.max(0, ...grid.rows.flatMap(row => row ? [bits(row, rxKey), bits(row, txKey)] : [])
+      .filter((v): v is number => v !== null));
     const [netDiv, netUnit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
-    const scaled = (rows: TimedValue[]) => rows.map(p => ({ ...p, value: Number((p.value / (netDiv as number)).toFixed(3)) }));
-    this.netChart = makeChart('Network I/O', 'network', '#1e88e5', netUnit as string, [
-      { name: 'Incoming', color: '#f59e0b', points: scaled(rxBits) },
-      { name: 'Outgoing', color: '#2f80ed', points: scaled(txBits) },
+    const scaled = (key: string) => (row: Rec): number | null => {
+      const v = bits(row, key);
+      return v === null ? null : Number((v / (netDiv as number)).toFixed(3));
+    };
+    this.netChart = makeK8sCard(grid, { title: 'Network I/O', icon: 'network', color: '#1e88e5', unit: ` ${netUnit}` }, [
+      { name: 'Incoming', color: '#f59e0b', value: scaled(rxKey) },
+      { name: 'Outgoing', color: '#2f80ed', value: scaled(txKey) },
     ]);
   }
 
@@ -1022,7 +959,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   onResourceViewChange(): void {
-    this.buildCharts(this.chartData);
+    this.buildCharts(this.chartData, this.chartRange);
   }
 
   private buildDonuts(workloadRows: Rec[], pvcRows: Rec[]): void {
@@ -1079,75 +1016,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
         namespace: this.ns.name,
         cluster: this.ns.cluster
       }
-    });
-  }
-
-  onChartMouseMove(event: MouseEvent, chart: LineChart): void {
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, mouseX / rect.width));
-    const svgX = +((pct * 100).toFixed(1));
-    const timeLabel = chart.times[Math.round(pct * (chart.times.length - 1))] ?? '';
-    if (!chart.series.length) return;
-
-    let tooltipPct = pct * 100;
-    if (pct > 0.5) {
-      tooltipPct = Math.max(2, pct * 100 - 58);
-    } else {
-      tooltipPct = Math.min(48, pct * 100 + 4);
-    }
-
-    // Synchronize CPU Usage and Memory Usage graphs simultaneously at the same time view
-    if (chart === this.cpuChart || chart === this.memChart) {
-      this.podsChart.hovered = false;
-      this.netChart.hovered = false;
-      [this.cpuChart, this.memChart].filter(c => c.series.length).forEach(c => this.updateChartHoverState(c, pct, svgX, timeLabel, tooltipPct));
-    } else {
-      // Keep pods separate (and netChart separate)
-      this.cpuChart.hovered = false;
-      this.memChart.hovered = false;
-      if (chart === this.podsChart) {
-        this.netChart.hovered = false;
-      } else {
-        this.podsChart.hovered = false;
-      }
-      this.updateChartHoverState(chart, pct, svgX, timeLabel, tooltipPct);
-    }
-  }
-
-  onChartMouseLeave(chart: LineChart): void {
-    if (chart === this.cpuChart || chart === this.memChart) {
-      this.cpuChart.hovered = false;
-      this.memChart.hovered = false;
-    } else {
-      chart.hovered = false;
-    }
-  }
-
-  private updateChartHoverState(c: LineChart, pct: number, svgX: number, timeLabel: string, tooltipPct: number): void {
-    c.hovered = true;
-    c.hoverCursorX = svgX;
-    c.hoverTime = timeLabel;
-    c.tooltipLeft = tooltipPct;
-
-    c.series.forEach(s => {
-      let val: number;
-      if (!s.data || s.data.length === 0) {
-        val = 0;
-      } else if (s.data.length === 1 || s.data.length === 2) {
-        val = s.data[0];
-      } else {
-        const idxFloat = pct * (s.data.length - 1);
-        const idxLow = Math.floor(idxFloat);
-        const idxHigh = Math.min(s.data.length - 1, Math.ceil(idxFloat));
-        const fraction = idxFloat - idxLow;
-        val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
-      }
-      s.hoverVal = /bps$/.test(c.unit ?? '') ? +(val.toFixed(2)) : c.unit ? +(val.toFixed(1)) : (val >= 10 ? Math.round(val) : +(val.toFixed(1)));
-      if (!Number.isFinite(val)) s.hoverVal = '-';
-      const max = s.max || 100;
-      s.hoverY = Math.max(3, Math.min(97, +((100 - Math.min(Math.max(val / max, 0), 1) * 100).toFixed(1))));
     });
   }
 }

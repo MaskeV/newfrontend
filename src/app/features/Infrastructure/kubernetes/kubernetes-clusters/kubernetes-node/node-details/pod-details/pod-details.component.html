@@ -183,55 +183,12 @@
                 <!-- CPU Usage chart -->
                 <div class="chart-box">
                     <div class="chart-title"><span class="chart-icon cpu-i">🖳</span> CPU Usage {{ cpuUnit === '%' ? '(% of ' + cpuBasisLabel + ')' : '(' + cpuUnit + ')' }}</div>
-                    <p *ngIf="cpuUsageSeries.length === 0" class="data-unavailable">CPU chart data unavailable.</p>
-                    <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'cpu')" (mouseleave)="onChartMouseLeave()">
-                        <!-- Tooltip Box (Animated: appears on graph hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="chartHover.hovered && chartHover.activeChart === 'cpu'"
-                            [style.left.%]="chartHover.tooltipLeft" *ngIf="chartHover.hovered && chartHover.activeChart === 'cpu'">
-                            <div class="tooltip-time-header">{{ chartHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #2563eb;"></span>
-                                <span class="tooltip-metric">CPU usage</span>
-                                <span class="tooltip-value">{{ chartHover.cpu.usage }} {{ cpuUnit }}</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #a855f7;"></span>
-                                <span class="tooltip-metric">CPU requests</span>
-                                <span class="tooltip-value">{{ cpuRequestsLine === null ? "-" : chartHover.cpu.requests + "%" }}</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #ec4899;"></span>
-                                <span class="tooltip-metric">CPU limits</span>
-                                <span class="tooltip-value">{{ cpuLimitsLine === null ? "-" : chartHover.cpu.limits + "%" }}</span>
-                            </div>
-                        </div>
-
-                        <svg viewBox="0 0 520 170" class="line-chart" preserveAspectRatio="none">
-                            <line *ngFor="let t of cpuYTicks" x1="0" [attr.y1]="150 - (t/cpuYMax)*150" x2="500"
-                                [attr.y2]="150 - (t/cpuYMax)*150" class="grid-line"></line>
-                            <polygon [attr.points]="buildAreaPath(cpuUsageSeries, cpuYMax)" class="area-fill blue-fill">
-                            </polygon>
-                            <polyline [attr.points]="buildPolyline(cpuUsageSeries, cpuYMax)" class="line-stroke blue-line">
-                            </polyline>
-                            <line *ngIf="cpuRequestsLine !== null" x1="0" [attr.y1]="lineY(cpuRequestsLine, cpuYMax)" x2="500"
-                                [attr.y2]="lineY(cpuRequestsLine, cpuYMax)" class="dashed-line purple-dash"></line>
-                            <line *ngIf="cpuLimitsLine !== null" x1="0" [attr.y1]="lineY(cpuLimitsLine, cpuYMax)" x2="500"
-                                [attr.y2]="lineY(cpuLimitsLine, cpuYMax)" class="dashed-line pink-dash"></line>
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="chartHover.hovered" class="chart-guide-line" [attr.x1]="chartHover.hoverCursorX"
-                                [attr.x2]="chartHover.hoverCursorX" y1="0" y2="150" />
-
-                            <!-- Active dot on CPU curve -->
-                            <circle *ngIf="chartHover.hovered" class="chart-active-dot" [attr.cx]="chartHover.hoverCursorX"
-                                [attr.cy]="chartHover.cpu.y" r="4.5" fill="#2563eb" stroke="#ffffff" stroke-width="2" />
-                        </svg>
-                    </div>
-                    <div class="y-labels">
-                        <span *ngFor="let t of cpuYTicks.slice().reverse()">{{ t }} {{ cpuUnit }}</span>
-                    </div>
-                    <div class="x-labels">
-                        <span *ngFor="let l of xLabels">{{ l }}</span>
+                    <p *ngIf="!cpuChart.hasData" class="data-unavailable">CPU chart data unavailable.</p>
+                    <div class="chart-host" *ngIf="cpuChart.hasData">
+                        <app-k8s-time-chart [times]="cpuChart.times" [series]="cpuChart.series" [stepMs]="cpuChart.stepMs"
+                            [unit]="cpuChart.unit" [windowStart]="cpuChart.windowStart" [windowEnd]="cpuChart.windowEnd"
+                            [partialFirst]="cpuChart.partialFirst" [partialLast]="cpuChart.partialLast"
+                            [yMax]="cpuChart.yMax" [integer]="cpuChart.integer" [height]="170"></app-k8s-time-chart>
                     </div>
                     <div class="chart-legend">
                         <span class="legend-item"><i class="dot blue-dot"></i>CPU usage ({{ cpuUnit === '%' ? '% of ' + cpuBasisLabel : cpuUnit }})</span>
@@ -243,55 +200,12 @@
                 <!-- Memory Usage chart -->
                 <div class="chart-box">
                     <div class="chart-title"><span class="chart-icon mem-i">▦</span> Memory Usage {{ memUnit === '%' ? '(% of ' + memBasisLabel + ')' : '(' + memUnit + ')' }}</div>
-                    <p *ngIf="memUsageSeries.length === 0" class="data-unavailable">Memory chart data unavailable.</p>
-                    <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'mem')" (mouseleave)="onChartMouseLeave()">
-                        <!-- Tooltip Box (Animated: appears on graph hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="chartHover.hovered && chartHover.activeChart === 'mem'"
-                            [style.left.%]="chartHover.tooltipLeft" *ngIf="chartHover.hovered && chartHover.activeChart === 'mem'">
-                            <div class="tooltip-time-header">{{ chartHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #16a34a;"></span>
-                                <span class="tooltip-metric">Memory usage</span>
-                                <span class="tooltip-value">{{ chartHover.mem.usage }} {{ memUnit }}</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #a855f7;"></span>
-                                <span class="tooltip-metric">Memory requests</span>
-                                <span class="tooltip-value">{{ memRequestsLine === null ? "-" : chartHover.mem.requests + "%" }}</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #ec4899;"></span>
-                                <span class="tooltip-metric">Memory limits</span>
-                                <span class="tooltip-value">{{ memLimitsLine === null ? "-" : chartHover.mem.limits + "%" }}</span>
-                            </div>
-                        </div>
-
-                        <svg viewBox="0 0 520 170" class="line-chart" preserveAspectRatio="none">
-                            <line *ngFor="let t of memYTicks" x1="0" [attr.y1]="150 - (t/memYMax)*150" x2="500"
-                                [attr.y2]="150 - (t/memYMax)*150" class="grid-line"></line>
-                            <polygon [attr.points]="buildAreaPath(memUsageSeries, memYMax)" class="area-fill green-fill">
-                            </polygon>
-                            <polyline [attr.points]="buildPolyline(memUsageSeries, memYMax)" class="line-stroke green-line">
-                            </polyline>
-                            <line *ngIf="memRequestsLine !== null" x1="0" [attr.y1]="lineY(memRequestsLine, memYMax)" x2="500"
-                                [attr.y2]="lineY(memRequestsLine, memYMax)" class="dashed-line purple-dash"></line>
-                            <line *ngIf="memLimitsLine !== null" x1="0" [attr.y1]="lineY(memLimitsLine, memYMax)" x2="500"
-                                [attr.y2]="lineY(memLimitsLine, memYMax)" class="dashed-line pink-dash"></line>
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="chartHover.hovered" class="chart-guide-line" [attr.x1]="chartHover.hoverCursorX"
-                                [attr.x2]="chartHover.hoverCursorX" y1="0" y2="150" />
-
-                            <!-- Active dot on Memory curve -->
-                            <circle *ngIf="chartHover.hovered" class="chart-active-dot" [attr.cx]="chartHover.hoverCursorX"
-                                [attr.cy]="chartHover.mem.y" r="4.5" fill="#16a34a" stroke="#ffffff" stroke-width="2" />
-                        </svg>
-                    </div>
-                    <div class="y-labels">
-                        <span *ngFor="let t of memYTicks.slice().reverse()">{{ t }} {{ memUnit }}</span>
-                    </div>
-                    <div class="x-labels">
-                        <span *ngFor="let l of xLabels">{{ l }}</span>
+                    <p *ngIf="!memChart.hasData" class="data-unavailable">Memory chart data unavailable.</p>
+                    <div class="chart-host" *ngIf="memChart.hasData">
+                        <app-k8s-time-chart [times]="memChart.times" [series]="memChart.series" [stepMs]="memChart.stepMs"
+                            [unit]="memChart.unit" [windowStart]="memChart.windowStart" [windowEnd]="memChart.windowEnd"
+                            [partialFirst]="memChart.partialFirst" [partialLast]="memChart.partialLast"
+                            [yMax]="memChart.yMax" [integer]="memChart.integer" [height]="170"></app-k8s-time-chart>
                     </div>
                     <div class="chart-legend">
                         <span class="legend-item"><i class="dot green-dot"></i>Memory usage ({{ memUnit === '%' ? '% of ' + memBasisLabel : memUnit }})</span>
@@ -385,51 +299,15 @@
                 <div class="section-header small-header">
                     <div class="chart-title"><span class="chart-icon net-i">▤</span> Network I/O ({{ networkUnit }})</div>
                 </div>
-                <p *ngIf="networkIncoming.length === 0 && networkOutgoing.length === 0" class="data-unavailable">
+                <p *ngIf="!netChart.hasData" class="data-unavailable">
                     Network chart data unavailable.
                 </p>
                 <div class="chart-card-body">
-                    <div class="chart-plot-wrap" (mousemove)="onChartMouseMove($event, 'net')" (mouseleave)="onChartMouseLeave()">
-                        <!-- Tooltip Box (Animated: appears on graph hover) -->
-                        <div class="chart-tooltip-box" [class.visible]="chartHover.hovered && chartHover.activeChart === 'net'"
-                            [style.left.%]="chartHover.tooltipLeft" *ngIf="chartHover.hovered && chartHover.activeChart === 'net'">
-                            <div class="tooltip-time-header">{{ chartHover.time }}</div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #f97316;"></span>
-                                <span class="tooltip-metric">Incoming</span>
-                                <span class="tooltip-value">{{ chartHover.net.incoming }} {{ networkUnit }}</span>
-                            </div>
-                            <div class="tooltip-row">
-                                <span class="tooltip-dot" style="background: #16a0ae;"></span>
-                                <span class="tooltip-metric">Outgoing</span>
-                                <span class="tooltip-value">{{ chartHover.net.outgoing }} {{ networkUnit }}</span>
-                            </div>
-                        </div>
-
-                        <svg viewBox="0 0 520 170" class="line-chart" preserveAspectRatio="none">
-                            <line *ngFor="let t of networkYTicks" x1="0" [attr.y1]="150 - (t/networkYMax)*150" x2="500"
-                                [attr.y2]="150 - (t/networkYMax)*150" class="grid-line"></line>
-                            <polyline [attr.points]="buildPolyline(networkIncoming, networkYMax)"
-                                class="line-stroke orange-line"></polyline>
-                            <polyline [attr.points]="buildPolyline(networkOutgoing, networkYMax)"
-                                class="line-stroke teal-line"></polyline>
-
-                            <!-- Vertical guide line (Animated: only on hover) -->
-                            <line *ngIf="chartHover.hovered" class="chart-guide-line" [attr.x1]="chartHover.hoverCursorX"
-                                [attr.x2]="chartHover.hoverCursorX" y1="0" y2="150" />
-
-                            <!-- Active dots on Network curves -->
-                            <circle *ngIf="chartHover.hovered" class="chart-active-dot" [attr.cx]="chartHover.hoverCursorX"
-                                [attr.cy]="chartHover.net.incomingY" r="4.5" fill="#f97316" stroke="#ffffff" stroke-width="2" />
-                            <circle *ngIf="chartHover.hovered" class="chart-active-dot" [attr.cx]="chartHover.hoverCursorX"
-                                [attr.cy]="chartHover.net.outgoingY" r="4.5" fill="#16a0ae" stroke="#ffffff" stroke-width="2" />
-                        </svg>
-                    </div>
-                    <div class="y-labels">
-                        <span *ngFor="let t of networkYTicks.slice().reverse()">{{ t }}</span>
-                    </div>
-                    <div class="x-labels">
-                        <span *ngFor="let l of xLabels">{{ l }}</span>
+                    <div class="chart-host" *ngIf="netChart.hasData">
+                        <app-k8s-time-chart [times]="netChart.times" [series]="netChart.series" [stepMs]="netChart.stepMs"
+                            [unit]="netChart.unit" [windowStart]="netChart.windowStart" [windowEnd]="netChart.windowEnd"
+                            [partialFirst]="netChart.partialFirst" [partialLast]="netChart.partialLast"
+                            [yMax]="netChart.yMax" [integer]="netChart.integer" [height]="170"></app-k8s-time-chart>
                     </div>
                     <div class="chart-legend">
                         <span class="legend-item"><i class="dot orange-dot"></i>Incoming ({{ networkUnit }})</span>

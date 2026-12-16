@@ -102,47 +102,25 @@
             <div class="chart-box" *ngFor="let chart of charts">
                 <div class="chart-box-header">
                     <span class="chart-dot-icon" [style.background]="chart.tint">&#9673;</span>
-                    <span class="chart-title">{{ chart.title }}</span>
+                    <span class="chart-title">{{ chart.card.title }}</span>
                 </div>
 
-                <p class="chart-empty" *ngIf="!chart.lines.length">{{ chart.emptyText }}</p>
+                <p class="chart-empty" *ngIf="!chart.card.hasData">{{ chart.emptyText }}</p>
 
-                <div class="chart-main-grid" *ngIf="chart.lines.length">
-                    <div class="chart-y-axis">
-                        <span *ngFor="let t of chart.yTicks">{{ t }}</span>
+                <ng-container *ngIf="chart.card.hasData">
+                    <div class="chart-host">
+                        <app-k8s-time-chart [times]="chart.card.times" [series]="chart.card.series"
+                            [stepMs]="chart.card.stepMs" [unit]="chart.card.unit" [windowStart]="chart.card.windowStart"
+                            [windowEnd]="chart.card.windowEnd" [partialFirst]="chart.card.partialFirst"
+                            [partialLast]="chart.card.partialLast" [yMax]="chart.card.yMax"
+                            [integer]="chart.card.integer" [height]="170"></app-k8s-time-chart>
                     </div>
-
-                    <div class="chart-svg-wrap" (mousemove)="onChartMouseMove($event, chart)" (mouseleave)="chart.hover = null">
-                        <div class="chart-tooltip-box visible" *ngIf="chart.hover" [style.left.%]="chart.hover.left">
-                            <div class="tooltip-time-header">{{ chart.hover.time }}</div>
-                            <div class="tooltip-row" *ngFor="let line of chart.lines">
-                                <span class="tooltip-dot" [style.background]="line.color"></span>
-                                <span class="tooltip-metric">{{ line.name }}</span>
-                                <span class="tooltip-value">{{ valueAt(line, chart.hover.index) }} {{ chart.unit }}</span>
-                            </div>
-                        </div>
-
-                        <svg class="chart-svg" viewBox="0 0 420 150" preserveAspectRatio="none">
-                            <line *ngFor="let y of [0, 50, 100, 150]" x1="0" [attr.y1]="y" x2="420" [attr.y2]="y" class="grid-line" />
-                            <ng-container *ngFor="let line of chart.lines">
-                                <polygon [attr.points]="line.area" [attr.fill]="line.color" fill-opacity="0.14" />
-                                <polyline [attr.points]="line.points" fill="none" [attr.stroke]="line.color" stroke-width="2" />
-                            </ng-container>
-                            <line *ngIf="chart.hover" class="chart-guide-line" [attr.x1]="chart.hover.x" y1="0"
-                                [attr.x2]="chart.hover.x" y2="150" stroke="#4a8df6" stroke-dasharray="4 3" stroke-width="1.5" />
-                        </svg>
-                    </div>
-
-                    <div class="chart-x-axis">
-                        <span *ngFor="let t of chart.xLabels">{{ t }}</span>
-                    </div>
-
                     <div class="chart-legend">
-                        <span class="legend-item" *ngFor="let line of chart.lines">
+                        <span class="legend-item" *ngFor="let line of chart.card.series">
                             <span class="legend-swatch" [style.background]="line.color"></span>{{ line.name }}
                         </span>
                     </div>
-                </div>
+                </ng-container>
             </div>
         </div>
     </div>

@@ -6,11 +6,12 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin, of, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../../services/date.service';
-import { getK8sChartTickIndexes, K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../../services/k8s-api.service';
+import { K8sApiService, K8sDateRange, K8sTimeRange } from '../../../../../../../services/k8s-api.service';
+import { buildK8sGrid, findK8sField, K8sChartCard, k8sNumber, makeK8sCard } from '../../../../../../../services/k8s-chart.util';
 import {
-  asRecord, asRows, axisTicks, formatClock, formatDateTime, niceMax, numberOf, pick, pickNumber, readSeries, Rec, round,
-  textOf, TimedValue, toMbps,
+  asRecord, asRows, formatDateTime, numberOf, pick, pickNumber, Rec, round, textOf, toMbps,
 } from '../../../../../../../services/k8s-data.util';
+import { K8sTimeChartComponent } from '../../../../kubernetes-time-chart/k8s-time-chart.component';
 
 interface StatCard {
   icon: string;
@@ -63,53 +64,19 @@ interface EventRow {
   message: string;
 }
 
-interface ChartLine {
-  name: string;
-  color: string;
-  values: TimedValue[];
-  points: string;
-  area: string;
-}
-
 interface ServiceChart {
-  title: string;
+  card: K8sChartCard;
   tint: string;
-  unit: string;
   emptyText: string;
-  lines: ChartLine[];
-  yTicks: number[];
-  xLabels: string[];
-  hover: { index: number; x: number; time: string; left: number } | null;
 }
 
 /** Most served pods whose traffic is summed for the network chart. */
 const MAX_TRAFFIC_PODS = 10;
 
-function buildChart(title: string, tint: string, unit: string, emptyText: string,
-  inputs: { name: string; color: string; values: TimedValue[] }[]): ServiceChart {
-  const present = inputs.filter(i => i.values.length);
-  const max = niceMax(present.flatMap(i => i.values.map(v => v.value)));
-  const times = present.reduce<TimedValue[]>((a, i) => (i.values.length > a.length ? i.values : a), []).map(v => v.time);
-  return {
-    title, tint, unit, emptyText,
-    yTicks: axisTicks(max).reverse(),
-    xLabels: getK8sChartTickIndexes(times.length, 6).map(i => times[i]),
-    hover: null,
-    lines: present.map(input => {
-      // A single sample is drawn as a flat line so it is still visible.
-      const data = input.values.length === 1 ? [input.values[0], input.values[0]] : input.values;
-      const points = data
-        .map((v, i) => `${(i * 420 / (data.length - 1)).toFixed(1)},${(150 - v.value / max * 150).toFixed(1)}`)
-        .join(' ');
-      return { ...input, points, area: `0,150 ${points} 420,150` };
-    }),
-  };
-}
-
 @Component({
   selector: 'app-service-details',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink],
+  imports: [CommonModule, FormsModule, RouterLink, K8sTimeChartComponent],
   templateUrl: './service-details.component.html',
   styleUrls: ['./service-details.component.css']
 })
@@ -299,36 +266,80 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
   private buildCharts(detail: Rec, podCharts: unknown[]): void {
     const own = asRows(detail['series']);
     const podPoints = podCharts.map(c => asRows(asRecord(c)['series']));
+    const bucketOf = (row: Rec) => String(row['time_bucket'] ?? row['timestamp'] ?? '');
+    const rxKey = 'network_rx_bytes_per_sec';
+    const txKey = 'network_tx_bytes_per_sec';
 
-    /** The service's own samples if present, otherwise the served pods' samples added per time bucket. */
-    const traffic = (field: string): TimedValue[] => {
-      const direct = readSeries(own, [field], undefined, toMbps);
-      if (direct.length) return direct;
+    /** The service's own samples; where it has no traffic samples, the served pods' samples added per time bucket. */
+    const merged = new Map<string, Rec>();
+    own.forEach(row => { const bucket = bucketOf(row); if (bucket) merged.set(bucket, { ...row }); });
+    [rxKey, txKey].forEach(field => {
+      if (own.some(row => numberOf(row[field]) !== null)) return;
       const totals = new Map<string, number>();
-      podPoints.flat().forEach(p => {
-        const value = numberOf(p[field]);
-        const bucket = String(p['time_bucket'] ?? '');
+      podPoints.flat().forEach(point => {
+        const value = numberOf(point[field]);
+        const bucket = bucketOf(point);
         if (value !== null && bucket) totals.set(bucket, (totals.get(bucket) ?? 0) + value);
       });
-      return [...totals].sort(([a], [b]) => a.localeCompare(b))
-        .map(([bucket, value]) => ({ time: formatClock(bucket), value: toMbps(value) }));
-    };
-    const incoming = traffic('network_rx_bytes_per_sec');
-    const outgoing = traffic('network_tx_bytes_per_sec');
-    const connections = readSeries(own, ['connections', 'active_connections']);
-    const requests = readSeries(own, ['requests_per_sec', 'request_rate']);
+      totals.forEach((value, bucket) => {
+        const row = merged.get(bucket) ?? { time_bucket: bucket };
+        row[field] = value;
+        merged.set(bucket, row);
+      });
+    });
+
+    // Full bucket grid for the window: missing buckets stay as null (a gap), and the newest,
+    // still-filling bucket is kept.
+    const grid = buildK8sGrid({ series: [...merged.values()] }, this.requestRange);
+    const connectionsKey = findK8sField(grid, ['connections', 'active_connections']);
+    const requestsKey = findK8sField(grid, ['requests_per_sec', 'request_rate']);
     const none = 'Not reported by the backend.';
 
+    // bps / Kbps / Mbps from the data, so small traffic does not round down to 0
+    const bits = (row: Rec, key: string) => { const v = k8sNumber(row, key); return v === null ? null : v * 8; };
+    const peak = Math.max(0, ...grid.rows
+      .flatMap(row => row ? [bits(row, rxKey), bits(row, txKey)] : [])
+      .filter((v): v is number => v !== null));
+    const [divisor, unit] = peak >= 1e6 ? [1e6, 'Mbps'] : peak >= 1e3 ? [1e3, 'Kbps'] : [1, 'bps'];
+    const scaled = (key: string) => (row: Rec): number | null => {
+      const v = bits(row, key);
+      return v === null ? null : Number((v / (divisor as number)).toFixed(3));
+    };
+
     this.charts = [
-      buildChart('Network traffic of served pods (Mbps)', '#e6effe', 'Mbps', 'No network samples for this time range.', [
-        { name: 'Incoming', color: '#ffa64d', values: incoming },
-        { name: 'Outgoing', color: '#4a8df6', values: outgoing },
-      ]),
-      buildChart('Connections', '#f0e9fb', '', none, [{ name: 'Active connections', color: '#9b6be0', values: connections }]),
-      buildChart('Request rate (per second)', '#dff3fb', 'req/s', none, [{ name: 'Requests per second', color: '#3bb7e0', values: requests }]),
+      {
+        tint: '#e6effe', emptyText: 'No network samples for this time range.',
+        card: makeK8sCard(grid, {
+          title: `Network traffic of served pods (${unit})`, color: '#4a8df6', unit: ` ${unit}`
+        }, [
+          { name: 'Incoming', color: '#ffa64d', area: true, value: scaled(rxKey) },
+          { name: 'Outgoing', color: '#4a8df6', area: true, value: scaled(txKey) },
+        ])
+      },
+      {
+        tint: '#f0e9fb', emptyText: none,
+        card: makeK8sCard(grid, { title: 'Connections', color: '#9b6be0' }, [
+          { name: 'Active connections', color: '#9b6be0', area: true, value: row => k8sNumber(row, connectionsKey) },
+        ])
+      },
+      {
+        tint: '#dff3fb', emptyText: none,
+        card: makeK8sCard(grid, { title: 'Request rate (per second)', color: '#3bb7e0', unit: ' req/s' }, [
+          { name: 'Requests per second', color: '#3bb7e0', area: true, value: row => k8sNumber(row, requestsKey) },
+        ])
+      },
     ];
 
-    const latest = (values: TimedValue[], unit: string) => (values.length ? `${round(values[values.length - 1].value)}${unit}` : '-');
+    const latest = (key: string | undefined): number | null => {
+      for (let i = grid.rows.length - 1; i >= 0; i--) {
+        const row = grid.rows[i];
+        const value = key && row ? k8sNumber(row, key) : null;
+        if (value !== null) return value;
+      }
+      return null;
+    };
+    const mbps = (value: number | null) => (value === null ? '-' : `${round(toMbps(value))} Mbps`);
+    const connections = latest(connectionsKey);
     const ready = this.endpoints.filter(e => e.ready).length;
     const errors = pickNumber(detail, 'errors', 'errorCount');
     const card = (icon: string, tone: string, title: string, value: string, sub: string, danger = false) =>
@@ -336,9 +347,9 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     this.statCards = [
       card('endpoints', 'tone-green', 'Endpoints', this.endpoints.length ? `${ready} / ${this.endpoints.length}` : '-', 'Ready'),
       card('pods', 'tone-blue', 'Served pods', this.servedPods.length ? String(this.servedPods.length) : '-', 'Behind this service'),
-      card('arrow-down', 'tone-blue', 'Traffic (in)', latest(incoming, ' Mbps'), 'Latest sample'),
-      card('arrow-up', 'tone-purple', 'Traffic (out)', latest(outgoing, ' Mbps'), 'Latest sample'),
-      card('connections', 'tone-blue', 'Connections', latest(connections, ''), connections.length ? 'Latest sample' : 'Not reported'),
+      card('arrow-down', 'tone-blue', 'Traffic (in)', mbps(latest(rxKey)), 'Latest sample'),
+      card('arrow-up', 'tone-purple', 'Traffic (out)', mbps(latest(txKey)), 'Latest sample'),
+      card('connections', 'tone-blue', 'Connections', connections === null ? '-' : String(round(connections)), connections === null ? 'Not reported' : 'Latest sample'),
       card('alert', errors ? 'tone-blue' : 'tone-green', 'Errors', errors === null ? '-' : String(errors), errors === null ? 'Not reported' : this.timeRange, !!errors),
     ];
   }
@@ -407,23 +418,6 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
       return [1, '...', ...Array.from({ length: visiblePages }, (_, index) => this.logsTotalPages - visiblePages + index + 1)];
     }
     return [1, '...', this.logsPage - 1, this.logsPage, this.logsPage + 1, '...', this.logsTotalPages];
-  }
-
-  onChartMouseMove(event: MouseEvent, chart: ServiceChart): void {
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const pct = Math.max(0, Math.min(1, (event.clientX - rect.left) / (rect.width || 1)));
-    const values = chart.lines[0]?.values;
-    if (!values) return;
-    const index = Math.round(pct * (values.length - 1));
-    chart.hover = {
-      index, x: round(pct * 420, 1), time: values[index].time,
-      left: pct > 0.58 ? Math.max(2, pct * 100 - 40) : Math.min(60, pct * 100 + 4),
-    };
-  }
-
-  valueAt(line: ChartLine, index: number): string {
-    const point = line.values[Math.min(index, line.values.length - 1)];
-    return point ? String(round(point.value)) : '-';
   }
 
   goBack(): void {

@@ -154,44 +154,13 @@
             </span>
           </header>
 
-          <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, chart)"
-            (mouseleave)="onChartMouseLeave(chart)">
-            <p *ngIf="chart.values.length === 0" class="tile-sub data-unavailable">{{ chart.kind === 'api' && apiServerLoading ? 'Loading...' : 'Chart data unavailable.' }}</p>
-            <div *ngIf="chart.hovered" class="chart-tooltip-box" [class.flip]="chart.flip"
-              [style.left.%]="chart.tooltipPct">
-              <div class="ct-head">
-                <span class="ct-title">{{ chart.tipTitle }}</span>
-                <span class="ct-time">{{ chart.hoverTime }}</span>
-              </div>
-              <div class="ct-big" [style.color]="chart.color" *ngIf="chart.hoverBig">{{ chart.hoverBig }}</div>
-              <div class="ct-row" *ngFor="let row of chart.hoverRows">
-                <span>{{ row.label }}</span>
-                <b>{{ row.value }}</b>
-              </div>
-              <p class="ct-note">{{ chart.hoverNote }}</p>
-            </div>
-
-            <svg class="trend-svg" [attr.viewBox]="'0 0 ' + chart.vbW + ' ' + chart.vbH"
-              preserveAspectRatio="none">
-              <g *ngFor="let tick of chart.yTicks">
-                <line class="grid-line" [attr.x1]="chart.plot.l" [attr.x2]="chart.plot.r"
-                  [attr.y1]="tick.y" [attr.y2]="tick.y"></line>
-                <text class="axis-text" [attr.x]="chart.plot.l - 8" [attr.y]="tick.y + 4"
-                  text-anchor="end">{{ tick.label }}</text>
-              </g>
-              <path class="chart-area" [attr.d]="chart.area" [attr.fill]="chart.color" fill-opacity="0.12"></path>
-              <path class="chart-line" [attr.d]="chart.line" fill="none" [attr.stroke]="chart.color"
-                stroke-width="2.5"></path>
-              <line *ngIf="chart.hovered" class="chart-guide-line" [attr.x1]="chart.hoverX"
-                [attr.x2]="chart.hoverX" [attr.y1]="chart.plot.t" [attr.y2]="chart.plot.b"
-                stroke="#94a3b8" stroke-dasharray="4 3"></line>
-              <circle *ngIf="chart.hovered" class="trend-active-dot" [attr.cx]="chart.hoverX"
-                [attr.cy]="chart.hoverY" r="4" [attr.fill]="chart.color"></circle>
-              <g *ngFor="let tick of chart.xTicks">
-                <text class="axis-text" [attr.x]="tick.x" [attr.y]="chart.labelY"
-                  text-anchor="middle">{{ tick.label }}</text>
-              </g>
-            </svg>
+          <div class="trend-plot-area">
+            <p *ngIf="!chart.hasData" class="tile-sub data-unavailable">{{ apiServerLoading && chart.id.startsWith('g-api') ? 'Loading...' : 'Chart data unavailable.' }}</p>
+            <app-k8s-time-chart *ngIf="chart.hasData" [times]="chart.times" [series]="chart.series"
+              [stepMs]="chart.stepMs" [unit]="chart.unit" [windowStart]="chart.windowStart"
+              [windowEnd]="chart.windowEnd" [partialFirst]="chart.partialFirst"
+              [partialLast]="chart.partialLast" [yMax]="chart.yMax" [integer]="chart.integer"
+              [height]="200"></app-k8s-time-chart>
           </div>
         </article>
       </ng-template>
@@ -328,42 +297,13 @@
           <header class="panel-header">
             <h2 class="panel-title">{{ restartsChart.title }}</h2>
           </header>
-          <div class="trend-plot-area" (mousemove)="onChartMouseMove($event, restartsChart)"
-            (mouseleave)="onChartMouseLeave(restartsChart)">
-            <p *ngIf="restartsChart.values.length === 0" class="tile-sub data-unavailable">Restart trend data unavailable.</p>
-            <div *ngIf="restartsChart.hovered" class="chart-tooltip-box" [class.flip]="restartsChart.flip"
-              [style.left.%]="restartsChart.tooltipPct">
-              <div class="ct-head">
-                <span class="ct-title">{{ restartsChart.tipTitle }}</span>
-                <span class="ct-time">{{ restartsChart.hoverTime }}</span>
-              </div>
-              <div class="ct-row" *ngFor="let row of restartsChart.hoverRows">
-                <span>{{ row.label }}</span><b>{{ row.value }}</b>
-              </div>
-              <p class="ct-note">{{ restartsChart.hoverNote }}</p>
-            </div>
-            <svg class="trend-svg" [attr.viewBox]="'0 0 ' + restartsChart.vbW + ' ' + restartsChart.vbH"
-              preserveAspectRatio="none">
-              <g *ngFor="let tick of restartsChart.yTicks">
-                <line class="grid-line" [attr.x1]="restartsChart.plot.l" [attr.x2]="restartsChart.plot.r"
-                  [attr.y1]="tick.y" [attr.y2]="tick.y"></line>
-                <text class="axis-text" [attr.x]="restartsChart.plot.l - 6" [attr.y]="tick.y + 4"
-                  text-anchor="end">{{ tick.label }}</text>
-              </g>
-              <path class="chart-area" [attr.d]="restartsChart.area" [attr.fill]="restartsChart.color"
-                fill-opacity="0.12"></path>
-              <path class="chart-line" [attr.d]="restartsChart.line" fill="none"
-                [attr.stroke]="restartsChart.color" stroke-width="2.5"></path>
-              <line *ngIf="restartsChart.hovered" class="chart-guide-line" [attr.x1]="restartsChart.hoverX"
-                [attr.x2]="restartsChart.hoverX" [attr.y1]="restartsChart.plot.t"
-                [attr.y2]="restartsChart.plot.b" stroke="#94a3b8" stroke-dasharray="4 3"></line>
-              <circle *ngIf="restartsChart.hovered" class="trend-active-dot" [attr.cx]="restartsChart.hoverX"
-                [attr.cy]="restartsChart.hoverY" r="4" [attr.fill]="restartsChart.color"></circle>
-              <g *ngFor="let tick of restartsChart.xTicks">
-                <text class="axis-text" [attr.x]="tick.x" [attr.y]="restartsChart.labelY"
-                  text-anchor="middle">{{ tick.label }}</text>
-              </g>
-            </svg>
+          <div class="trend-plot-area">
+            <p *ngIf="!restartsChart.hasData" class="tile-sub data-unavailable">Restart trend data unavailable.</p>
+            <app-k8s-time-chart *ngIf="restartsChart.hasData" [times]="restartsChart.times"
+              [series]="restartsChart.series" [stepMs]="restartsChart.stepMs" [unit]="restartsChart.unit"
+              [windowStart]="restartsChart.windowStart" [windowEnd]="restartsChart.windowEnd"
+              [partialFirst]="restartsChart.partialFirst" [partialLast]="restartsChart.partialLast"
+              [yMax]="restartsChart.yMax" [integer]="restartsChart.integer" [height]="180"></app-k8s-time-chart>
           </div>
         </article>
       </section>

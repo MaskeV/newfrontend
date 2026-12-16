@@ -414,6 +414,11 @@ button, input, select, textarea {
     background: #8b5cf6;
 }
 
+.kpi-ico.tone-purple {
+    background: #efe8ff;
+    color: #8b5cf6;
+}
+
 .tile-bar-fill.blue {
     background: #2563eb;
 }
