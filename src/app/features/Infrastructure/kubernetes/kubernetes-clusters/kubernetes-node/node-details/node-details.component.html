@@ -462,43 +462,10 @@
                 </svg></span>{{ c.title }}
         </div>
     </div>
-    <div class="chart-container" (mousemove)="onChartMouseMove($event, c)" (mouseleave)="onChartMouseLeave()">
-
-        <!-- Tooltip Box (Animated: appears on graph hover) -->
-        <div class="chart-tooltip-box" [class.visible]="c.hovered" [style.left.%]="c.tooltipLeft" *ngIf="c.hovered">
-            <div class="tooltip-time-header">{{ c.hoverTime }}</div>
-            <div class="tooltip-row" *ngFor="let s of c.series">
-                <span class="tooltip-dot" [style.background]="s.color"></span>
-                <span class="tooltip-metric">{{ s.name }}</span>
-                <span class="tooltip-value">{{ s.hoverVal }}{{ c.unit }}</span>
-            </div>
-        </div>
-
-        <svg class="chart" viewBox="0 0 440 150">
-            <ng-container *ngFor="let t of c.yTicks">
-                <line [attr.x1]="48" [attr.x2]="436" [attr.y1]="t.y" [attr.y2]="t.y" class="grid-line" />
-                <text [attr.x]="42" [attr.y]="t.y + 3.5" text-anchor="end" class="axis">{{ t.label }}</text>
-            </ng-container>
-            <ng-container *ngFor="let s of c.series">
-                <path *ngIf="s.area" [attr.d]="s.areaPath" [attr.fill]="s.color" fill-opacity="0.18" />
-            </ng-container>
-            <path *ngFor="let s of c.series" [attr.d]="s.path" fill="none" [attr.stroke]="s.color" stroke-width="1.6"
-                [attr.stroke-dasharray]="s.dash ? '5 4' : null" stroke-linejoin="round" />
-            <text *ngFor="let x of c.xTicks" [attr.x]="x.x" y="138" text-anchor="middle" class="axis">{{ x.label
-                }}</text>
-
-            <!-- Vertical guide line (Animated: only on hover) -->
-            <line *ngIf="c.hovered" class="chart-guide-line" [class.visible]="c.hovered" [attr.x1]="c.hoverCursorX"
-                y1="8" [attr.x2]="c.hoverCursorX" y2="118" [attr.stroke]="c.iconColor || '#38bdf8'"
-                stroke-dasharray="4 3" stroke-width="1.5" />
-
-            <!-- Active points on vertical line (Animated: only on hover) -->
-            <ng-container *ngIf="c.hovered">
-                <circle *ngFor="let s of c.series" class="chart-active-dot" [class.pulse-dot]="s.area"
-                    [attr.cx]="c.hoverCursorX" [attr.cy]="s.hoverY" [attr.r]="s.area ? 5 : 4" [attr.fill]="s.color"
-                    stroke="#ffffff" stroke-width="1.5" />
-            </ng-container>
-        </svg>
+    <div class="chart-container">
+        <app-k8s-time-chart [times]="c.times" [series]="c.series" [stepMs]="c.stepMs" [unit]="c.unit"
+            [windowStart]="c.windowStart" [windowEnd]="c.windowEnd" [partialFirst]="c.partialFirst"
+            [partialLast]="c.partialLast" [yMax]="c.max" [integer]="!!c.integer"></app-k8s-time-chart>
     </div>
     <div class="legend">
         <span *ngFor="let s of c.series">

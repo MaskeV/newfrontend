@@ -311,12 +311,14 @@
                 </div>
                 <div class="donut-body">
                     <p *ngIf="cpuBreakdown.length === 0" class="data-unavailable">CPU breakdown is unavailable.</p>
+                    <div class="donut-wrap">
                     <div class="donut" [style.background]="conicGradient(cpuBreakdown)" [title]="cpuBreakdownTitle">
                         <div class="donut-hole">
-                            <div class="donut-center-value">{{ cpuBreakdownCenter.value }}</div>
+                            <div class="donut-center-value" [style.font-size.px]="centerFontSize(cpuBreakdownCenter.value)">{{ cpuBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ cpuBreakdownCenter.unit }}</div>
-                            <div class="donut-center-pct">{{ cpuBreakdownCenter.pct }}</div>
                         </div>
+                    </div>
+                        <div class="donut-caption">{{ cpuBreakdownCenter.pct }}</div>
                     </div>
                     <div class="donut-legend">
                         <div class="donut-legend-row" *ngFor="let seg of cpuBreakdown" [title]="seg.label + ': ' + seg.value">
@@ -334,12 +336,14 @@
                 </div>
                 <div class="donut-body">
                     <p *ngIf="memBreakdown.length === 0" class="data-unavailable">Memory Usage breakdown is unavailable.</p>
+                    <div class="donut-wrap">
                     <div class="donut" [style.background]="conicGradient(memBreakdown)" [title]="memBreakdownTitle">
                         <div class="donut-hole">
-                            <div class="donut-center-value">{{ memBreakdownCenter.value }}</div>
+                            <div class="donut-center-value" [style.font-size.px]="centerFontSize(memBreakdownCenter.value)">{{ memBreakdownCenter.value }}</div>
                             <div class="donut-center-unit">{{ memBreakdownCenter.unit }}</div>
-                            <div class="donut-center-pct">{{ memBreakdownCenter.pct }}</div>
                         </div>
+                    </div>
+                        <div class="donut-caption">{{ memBreakdownCenter.pct }}</div>
                     </div>
                     <div class="donut-legend">
                         <div class="donut-legend-row" *ngFor="let seg of memBreakdown" [title]="seg.label + ': ' + seg.value">
@@ -357,12 +361,14 @@
                     <p *ngIf="filesystemBreakdown.length === 0" class="data-unavailable">Pod filesystem metrics are unavailable.</p>
                 </div>
                 <div class="donut-body">
+                    <div class="donut-wrap">
                     <div class="donut" [style.background]="conicGradient(filesystemBreakdown)" [title]="filesystemBreakdownTitle">
                         <div class="donut-hole">
-                            <div class="donut-center-value">{{ filesystemCenter.value }}</div>
+                            <div class="donut-center-value" [style.font-size.px]="centerFontSize(filesystemCenter.value)">{{ filesystemCenter.value }}</div>
                             <div class="donut-center-unit">{{ filesystemCenter.unit }}</div>
-                            <div class="donut-center-pct">{{ filesystemCenter.pct }}</div>
                         </div>
+                    </div>
+                        <div class="donut-caption">{{ filesystemCenter.pct }}</div>
                     </div>
                     <div class="donut-legend">
                         <div class="donut-legend-row" *ngFor="let seg of filesystemBreakdown" [title]="seg.label + ': ' + seg.value">

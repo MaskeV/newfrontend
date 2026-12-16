@@ -16,7 +16,7 @@ import {
   parseK8sTimeBucket
 } from '../../../../../../../services/k8s-api.service';
 import {
-  asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, MEM_ABSOLUTE_NAMES,
+  asRows, axisTicks, CPU_ABSOLUTE_NAMES, CPU_ABSOLUTE_PATTERN, formatBytes, formatClock, formatCpu, MEM_ABSOLUTE_NAMES,
   MEM_ABSOLUTE_PATTERN, niceMax, numberOf, readSeries, round, toMiB, toMillicores
 } from '../../../../../../../services/k8s-data.util';
 
@@ -241,35 +241,40 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       const memUsed = numberOf(memory.workingSetBytes) ?? sumOf('memoryBytes');
       const cpuRef = this.reference(cpu.requestCores, cpu.limitCores, 1000);
       const memRef = this.reference(memory.requestBytes, memory.limitBytes, 1);
-      const millicores = (v: number) => `${round(v)} mCores`;
+      const millicores = (v: number) => formatCpu(v);
       const podBreakdown = details.breakdown || {};
       const cpuBreakdown = podBreakdown.cpu || {};
-      const cpuContainerSegments = (Array.isArray(cpuBreakdown.containers) ? cpuBreakdown.containers : [])
-        .filter((row: any) => numberOf(row.sharePct) !== null)
-        .map((row: any, index: number) => ({
-          label: dash(row.container),
-          value: `${millicores(numberOf(row.usageMillicores) ?? 0)} (${round(row.sharePct)}%)`,
-          pct: Math.max(0, numberOf(row.sharePct) ?? 0),
-          color: ['#2E6BE6', '#22A06B', '#F97316', '#7C3AED', '#16A0AE'][index % 5]
-        }));
-      const cpuOther = numberOf(cpuBreakdown.otherMillicores);
-      if (cpuOther !== null && cpuOther > 0) {
-        const podUsage = numberOf(cpuBreakdown.podUsageMillicores);
+      const cpuContainerRows = (Array.isArray(cpuBreakdown.containers) ? cpuBreakdown.containers : [])
+        .filter((row: any) => numberOf(row.usageMillicores) !== null);
+      const cpuOtherRaw = numberOf(cpuBreakdown.otherMillicores);
+      const cpuOther = cpuOtherRaw !== null && cpuOtherRaw > 0 ? cpuOtherRaw : 0;
+      // Share = slice / sum of slices, so the ring always adds up to 100%. The backend's sharePct divides by a
+      // pod-level sample taken separately from the containers, which can push a share above 100%.
+      const cpuSegmentTotal = cpuContainerRows.reduce((t: number, row: any) => t + row.usageMillicores, 0) + cpuOther;
+      const cpuShare = (m: number) => cpuSegmentTotal > 0 ? Math.min(100, Math.max(0, m / cpuSegmentTotal * 100)) : 0;
+      const cpuContainerSegments: DonutSegment[] = cpuContainerRows.map((row: any, index: number) => ({
+        label: dash(row.container),
+        value: `${millicores(row.usageMillicores)} (${round(cpuShare(row.usageMillicores))}%)`,
+        pct: cpuShare(row.usageMillicores),
+        color: ['#2E6BE6', '#22A06B', '#F97316', '#7C3AED', '#16A0AE'][index % 5]
+      }));
+      if (cpuOther > 0) {
         cpuContainerSegments.push({
           label: 'Other pod usage',
-          value: millicores(cpuOther),
-          pct: podUsage && podUsage > 0 ? Math.max(0, Math.min(100, cpuOther / podUsage * 100)) : 0,
+          value: `${millicores(cpuOther)} (${round(cpuShare(cpuOther))}%)`,
+          pct: cpuShare(cpuOther),
           color: '#D9E2EC'
         });
       }
       this.cpuBreakdown = cpuContainerSegments.length ? cpuContainerSegments : this.breakdown(cpuUsed, cpuRef, millicores);
       this.cpuBreakdownTitle = this.breakdownTitle('CPU Breakdown', this.cpuBreakdown);
+      // Centre = the sum of the slices, so centre, ring and legend always agree
+      const cpuCenterMilli = cpuSegmentTotal > 0 ? cpuSegmentTotal : (numberOf(cpuBreakdown.podUsageMillicores) ?? cpuUsed);
+      const cpuCenterText = cpuCenterMilli === null ? ['-', ''] : formatCpu(cpuCenterMilli).split(' ');
       this.cpuBreakdownCenter = {
-        value: numberOf(cpuBreakdown.podUsageMillicores) === null
-          ? cpuUsed === null ? '-' : String(round(cpuUsed))
-          : String(round(cpuBreakdown.podUsageMillicores)),
-        unit: 'mCores',
-        pct: cpuUsed !== null && cpuRef ? `(${round(cpuUsed / cpuRef.value * 100)}% of ${cpuRef.label})` : ''
+        value: cpuCenterText[0],
+        unit: cpuCenterText[1] ?? '',
+        pct: cpuCenterMilli !== null && cpuRef ? `${round(cpuCenterMilli / cpuRef.value * 100, 1)}% of ${cpuRef.label}` : ''
       };
       const memoryComposition = Array.isArray(podBreakdown.memory?.composition) ? podBreakdown.memory.composition : [];
       this.memBreakdown = memoryComposition
@@ -285,7 +290,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.memBreakdownCenter = {
         value: memUsed === null ? '-' : formatBytes(memUsed).split(' ')[0],
         unit: memUsed === null ? '' : formatBytes(memUsed).split(' ')[1],
-        pct: memUsed !== null && memRef ? `(${round(memUsed / memRef.value * 100)}% of ${memRef.label})` : ''
+        pct: memUsed !== null && memRef ? `${round(memUsed / memRef.value * 100, 1)}% of ${memRef.label}` : ''
       };
 
       const chart: any = data.chart || {};
@@ -908,6 +913,12 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
 
   lineY(value: number | null, yMax: number, height = 150): number {
     return value == null ? 0 : height - (value / yMax) * height;
+  }
+
+  /** Shrinks the centre number as it gets longer, so it never spills out of the hole. */
+  centerFontSize(value: string): number {
+    const len = (value ?? '').length;
+    return len > 8 ? 11 : len > 6 ? 13 : len > 4 ? 15 : 17;
   }
 
   conicGradient(segments: DonutSegment[]): string {

@@ -42,6 +42,13 @@ export function formatBytes(v: unknown): string {
   return `${round(b)} B`;
 }
 
+/** mCores below 1 core, cores above, so values stay readable and match the vCPU unit used on cluster pages. */
+export function formatCpu(v: unknown): string {
+  const m = numberOf(v);
+  if (m === null) return '-';
+  return m >= 1000 ? `${round(m / 1000)} cores` : `${round(m)} mCores`;
+}
+
 export function formatDateTime(v: unknown): string {
   return parseK8sTimeBucket(v)?.toLocaleString() ?? textOf(v);
 }

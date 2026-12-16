@@ -6,14 +6,16 @@ import { forkJoin, Subscription } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import {
   dash,
-  getK8sChartTickIndexes,
   K8sApiService,
   K8S_TIME_RANGES,
+  k8sRange,
   K8sDateRange,
   K8sTimeRange,
   parseK8sTimeBucket
 } from '../../../../../../services/k8s-api.service';
-import { trimTrailingEmpty, asRecord, asRows, axisTicks, formatClock, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
+import { asRecord, asRows, niceMax, pickNumber, readSeries } from '../../../../../../services/k8s-data.util';
+import { buildTimeGrid, stepFromBucketText } from '../../../../../../services/k8s-time-grid.util';
+import { K8sTimeChartComponent } from '../../../kubernetes-time-chart/k8s-time-chart.component';
 import { ExportService, ExportColumn } from '../../../../../../services/export.service';
 
 interface Series {
@@ -21,11 +23,8 @@ interface Series {
   color: string;
   dash?: boolean;
   area?: boolean;
-  data: number[];
-  path?: string;
-  areaPath?: string;
-  hoverVal?: number;
-  hoverY?: number;
+  /** One value per time slot; null where the backend sent nothing for that bucket. */
+  data: (number | null)[];
 }
 interface Chart {
   integer?: boolean;   // counts: whole-number axis and tooltip
@@ -34,22 +33,19 @@ interface Chart {
   iconColor: string;
   max: number;
   unit: string;
-  ticks: number[];
   series: Series[];
-  yTicks?: { y: number; label: string }[];
-  xTicks?: { x: number; label: string }[];
-  hovered?: boolean;
-  hoverCursorX?: number;
-  hoverTime?: string;
-  tooltipLeft?: number;
-  timeLabels?: string[];
-  tooltipTimeLabels?: string[];
+  times: number[];
+  stepMs: number;
+  windowStart: number | null;
+  windowEnd: number | null;
+  partialFirst: boolean;
+  partialLast: boolean;
 }
 
 @Component({
   selector: 'app-node-details',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, K8sTimeChartComponent],
   templateUrl: './node-details.component.html',
   styleUrls: ['./node-details.component.css']
 })
@@ -498,7 +494,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
         status: dash(row.status),
         since: dash(row.lastTransitionTime ?? row.since)
       }));
-      this.charts = this.buildCharts(data.chart);
+      this.charts = this.buildCharts(data.chart, range);
       this.donuts = this.buildDonuts(cpu, memory, filesystem);
     });
   }
@@ -571,25 +567,42 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
     return Array.isArray(value) ? String(value.length) : '-';
   }
 
-  private buildCharts(response: any): Chart[] {
+  private buildCharts(response: any, range?: K8sTimeRange): Chart[] {
     const payload = asRecord(asRecord(response)['serviceResponse'] ?? response);
-    const points = trimTrailingEmpty(asRows(payload['series']));
+    const points = asRows(payload['series']);
+
+    // Full bucket grid for the window: missing buckets stay as null (a gap), and the newest,
+    // still-filling bucket is kept. Nothing is trimmed, so a real 0 stays a 0.
+    const span = range ? k8sRange(range) : null;
+    const startMs = span ? parseK8sTimeBucket(span.st)?.getTime() ?? null : null;
+    const endMs = span ? parseK8sTimeBucket(span.et)?.getTime() ?? null : null;
+    const timed = points
+      .map(row => ({ t: parseK8sTimeBucket(row['time_bucket'])?.getTime() ?? NaN, row }))
+      .filter(item => Number.isFinite(item.t));
+    const grid = buildTimeGrid(timed, {
+      startMs, endMs,
+      stepMs: stepFromBucketText(points.find(row => row['time_bucket'] !== undefined)?.['time_bucket'])
+    });
+
     const make = (title: string, icon: string, color: string, field: string, unit: string, scale = 1, integer = false): Chart | null => {
-      const rows = points.filter((point: any) => typeof point[field] === 'number');
-      if (!rows.length) return null;
-      const values = rows.map((point: any) => point[field] / scale);
-      const max = unit === ' %' ? 100 : integer ? Math.max(3, Math.ceil(Math.max(...values) / 3) * 3) : Math.max(1, Math.ceil(Math.max(...values) / 4) * 4);
-      const ticks = [0, max / 3, 2 * max / 3, max];
-      const chart: Chart = {
-        title, icon, iconColor: color, max, unit, ticks, integer,
+      const values = grid.rows.map(row => {
+        const value = row ? row[field] : null;
+        return typeof value === 'number' && Number.isFinite(value) ? value / scale : null;
+      });
+      const present = values.filter((v): v is number => v !== null);
+      if (!present.length) return null;
+      const top = Math.max(...present);
+      const max = unit === ' %' ? 100 : integer ? Math.max(3, Math.ceil(top / 3) * 3) : Math.max(1, Math.ceil(top / 4) * 4);
+      return {
+        title, icon, iconColor: color, max, unit, integer,
         series: [{ name: title, color, area: true, data: values }],
-        timeLabels: rows.map((point: any) => formatClock(point.time_bucket)),
-        tooltipTimeLabels: rows.map((point: any) =>
-          parseK8sTimeBucket(point.time_bucket)?.toLocaleString() ?? '-'
-        )
+        times: grid.times,
+        stepMs: grid.stepMs,
+        windowStart: startMs,
+        windowEnd: endMs,
+        partialFirst: grid.partialFirst,
+        partialLast: grid.partialLast
       };
-      this.buildChart(chart);
-      return chart;
     };
     const charts = [
       make('CPU Usage (% of allocatable)', 'cpu', '#1d8fe1', 'cpu_pct_of_allocatable', ' %'),
@@ -621,9 +634,7 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
           });
         });
       if (chart.series.length > 1) {
-        chart.max = niceMax(chart.series.flatMap(item => item.data), 100);
-        chart.ticks = axisTicks(chart.max);
-        this.buildChart(chart);
+        chart.max = niceMax(chart.series.flatMap(item => item.data).filter((v): v is number => v !== null), 100);
       }
     };
 
@@ -682,79 +693,6 @@ export class NodeDetailsComponent implements OnInit, OnDestroy {
       make('Memory Breakdown', 'memory', memory.workingSetBytes, memory.allocatableBytes, true),
       make('Disk Usage (Root Filesystem)', 'disk', filesystem.usedBytes, filesystem.capacityBytes, true)
     ].filter(Boolean);
-  }
-
-  private buildChart(c: Chart): void {
-    const L = 48, R = 436, T = 8, B = 118, W = R - L, H = B - T;
-    const y = (v: number) => B - (v / c.max) * H;
-    c.yTicks = c.ticks.map(t => ({ y: y(t), label: t + c.unit }));
-    const labels = c.timeLabels || [];
-    c.xTicks = getK8sChartTickIndexes(labels.length).map(i => ({
-      x: labels.length <= 1 ? L + W / 2 : L + (i * W) / (labels.length - 1),
-      label: labels[i]
-    }));
-    c.series.forEach(s => {
-      const pts = s.data.map((v, i) => `${(s.data.length <= 1 ? L + W / 2 : L + (i * W) / (s.data.length - 1)).toFixed(1)} ${y(v).toFixed(1)}`);
-      if (!pts.length) return;
-      s.path = 'M' + pts.join(' L');
-      s.areaPath = `${s.path} L${R} ${B} L${L} ${B} Z`;
-    });
-  }
-
-  onChartMouseMove(event: MouseEvent, hoveredChart: Chart): void {
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left;
-    const pct = Math.max(0, Math.min(1, mouseX / rect.width));
-
-    const L = 48, W = 388;
-    const svgX = +((L + pct * W).toFixed(1));
-    const timeLabel = this.getTimeLabelForPct(pct, hoveredChart.tooltipTimeLabels || []);
-
-    let tooltipPct = pct * 100;
-    if (pct > 0.5) {
-      tooltipPct = Math.max(2, pct * 100 - 46);
-    } else {
-      tooltipPct = Math.min(54, pct * 100 + 4);
-    }
-
-    const targetCharts = [hoveredChart];
-
-    targetCharts.forEach(c => {
-      c.hovered = true;
-      c.hoverCursorX = svgX;
-      c.hoverTime = timeLabel;
-      c.tooltipLeft = tooltipPct;
-
-      c.series.forEach(s => {
-        let val: number;
-        if (!s.data || s.data.length === 0) {
-          val = 0;
-        } else if (s.data.length === 1 || s.data.length === 2) {
-          val = s.data[0];
-        } else {
-          const idxFloat = pct * (s.data.length - 1);
-          const idxLow = Math.floor(idxFloat);
-          const idxHigh = Math.min(s.data.length - 1, Math.ceil(idxFloat));
-          const fraction = idxFloat - idxLow;
-          val = s.data[idxLow] * (1 - fraction) + s.data[idxHigh] * fraction;
-        }
-        s.hoverVal = c.integer ? Math.round(val) : +(val.toFixed(1));
-        s.hoverY = Math.max(6, Math.min(120, +((118 - (s.hoverVal / c.max) * 110).toFixed(1))));
-      });
-    });
-  }
-
-  onChartMouseLeave(): void {
-    this.charts.forEach(c => {
-      c.hovered = false;
-    });
-  }
-
-  private getTimeLabelForPct(pct: number, labels: string[]): string {
-    if (!labels.length) return '-';
-    const index = Math.min(labels.length - 1, Math.round(pct * (labels.length - 1)));
-    return labels[index];
   }
 
   goToKubernetes(): void {

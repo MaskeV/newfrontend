@@ -855,9 +855,25 @@ button, input, textarea {
     flex: 1;
 }
 
+.donut-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.donut-caption {
+    font-size: 10px;
+    color: #8393B4;
+    text-align: center;
+    max-width: 120px;
+    min-height: 12px;
+}
+
 .donut {
-    width: 104px;
-    height: 104px;
+    width: 112px;
+    height: 112px;
     border-radius: 50%;
     flex-shrink: 0;
     display: flex;
@@ -866,8 +882,9 @@ button, input, textarea {
 }
 
 .donut-hole {
-    width: 68px;
-    height: 68px;
+    width: 80px;
+    height: 80px;
+    overflow: hidden;
     border-radius: 50%;
     background: #fff;
     display: flex;
@@ -881,6 +898,8 @@ button, input, textarea {
     font-weight: 700;
     color: #1B2A4A;
     line-height: 1.1;
+    white-space: nowrap;
+    max-width: 100%;
 }
 
 .donut-center-unit {

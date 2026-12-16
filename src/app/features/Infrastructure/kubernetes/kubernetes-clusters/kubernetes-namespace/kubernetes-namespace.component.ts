@@ -326,6 +326,28 @@ export class KubernetesNamespaceComponent implements OnInit, OnDestroy {
   namespacesWithIssues = 0;
   issuesPercent = 0;
 
+  /** Share of namespaces without issues, calculated here instead of hardcoded. */
+  get activeNamespacesPercent(): number {
+    return this.totalNamespaces > 0 ? (this.totalNamespaces - this.namespacesWithIssues) / this.totalNamespaces * 100 : 0;
+  }
+
+  /** Share of pods that are Running or Succeeded. */
+  get healthyPodsPercent(): number {
+    return this.totalPods > 0 ? (this.runningPods + this.succeededPods) / this.totalPods * 100 : 0;
+  }
+
+  /** Ring length, kept within 0-100 so it can never run past the circle. */
+  ringDash(percent: number): string {
+    const p = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
+    return `${p} 100`;
+  }
+
+  /** Short label for inside the ring (44%, 2.5%): the exact value stays in the tile. */
+  ringLabel(percent: number): string {
+    const p = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : 0;
+    return p >= 10 ? String(Math.round(p)) : String(Number(p.toFixed(1)));
+  }
+
   totalPods = 0;
   runningPods = 0;
   pendingPods = 0;

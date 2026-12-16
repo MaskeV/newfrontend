@@ -36,7 +36,7 @@
                                     Issues</span>
                             </div>
                             <div class="tile-bar-track">
-                                <div class="tile-bar-fill green" style="width: 92%"></div>
+                                <div class="tile-bar-fill green" [style.width.%]="activeNamespacesPercent"></div>
                             </div>
                         </div>
                     </div>
@@ -44,10 +44,10 @@
                         <div class="tile-donut">
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
-                                <circle class="donut-fill green" cx="18" cy="18" r="15.9155" stroke-dasharray="92 100">
+                                <circle class="donut-fill green" cx="18" cy="18" r="15.9155" [attr.stroke-dasharray]="ringDash(activeNamespacesPercent)">
                                 </circle>
                             </svg>
-                            <span class="donut-text">92%</span>
+                            <span class="donut-text">{{ ringLabel(activeNamespacesPercent) }}%</span>
                         </div>
                         <span class="donut-sub">Active</span>
                     </div>
@@ -78,7 +78,7 @@
                                 <span class="dot-item"><span class="dot red"></span>{{ failedPods }} Failed</span>
                             </div>
                             <div class="tile-bar-track">
-                                <div class="tile-bar-fill purple" [style.width.%]="podsUsagePercent"></div>
+                                <div class="tile-bar-fill purple" [style.width.%]="healthyPodsPercent"></div>
                             </div>
                         </div>
                     </div>
@@ -87,9 +87,9 @@
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
                                 <circle class="donut-fill purple" cx="18" cy="18" r="15.9155"
-                                    [attr.stroke-dasharray]="podsUsagePercent + ' 100'"></circle>
+                                    [attr.stroke-dasharray]="ringDash(healthyPodsPercent)"></circle>
                             </svg>
-                            <span class="donut-text">{{ podsUsagePercent }}%</span>
+                            <span class="donut-text">{{ ringLabel(healthyPodsPercent) }}%</span>
                         </div>
                         <span class="donut-sub">Healthy</span>
                     </div>
@@ -127,9 +127,9 @@
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
                                 <circle class="donut-fill blue" cx="18" cy="18" r="15.9155"
-                                    [attr.stroke-dasharray]="cpuUsagePercent + ' 100'"></circle>
+                                    [attr.stroke-dasharray]="ringDash(cpuUsagePercent)"></circle>
                             </svg>
-                            <span class="donut-text">{{ cpuUsagePercent }}%</span>
+                            <span class="donut-text">{{ ringLabel(cpuUsagePercent) }}%</span>
                         </div>
                         <span class="donut-sub">Normal</span>
                     </div>
@@ -166,9 +166,9 @@
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
                                 <circle class="donut-fill green" cx="18" cy="18" r="15.9155"
-                                    [attr.stroke-dasharray]="memoryUsagePercent + ' 100'"></circle>
+                                    [attr.stroke-dasharray]="ringDash(memoryUsagePercent)"></circle>
                             </svg>
-                            <span class="donut-text">{{ memoryUsagePercent }}%</span>
+                            <span class="donut-text">{{ ringLabel(memoryUsagePercent) }}%</span>
                         </div>
                         <span class="donut-sub">Optimal</span>
                     </div>
@@ -207,9 +207,9 @@
                             <svg viewBox="0 0 36 36">
                                 <circle class="donut-track" cx="18" cy="18" r="15.9155"></circle>
                                 <circle class="donut-fill red" cx="18" cy="18" r="15.9155"
-                                    [attr.stroke-dasharray]="issuesPercent + ' 100'"></circle>
+                                    [attr.stroke-dasharray]="ringDash(issuesPercent)"></circle>
                             </svg>
-                            <span class="donut-text">{{ issuesPercent }}%</span>
+                            <span class="donut-text">{{ ringLabel(issuesPercent) }}%</span>
                         </div>
                         <span class="donut-sub">Warning</span>
                     </div>
