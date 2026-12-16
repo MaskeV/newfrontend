@@ -2,7 +2,7 @@ import {
   AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Input, OnChanges, OnDestroy, ViewChild
 } from '@angular/core';
 import Highcharts from 'highcharts';
-import { axisLabelFormat, bucketTooltipFormat, DAY_MS } from '../../../../services/k8s-time-grid.util';
+import { axisLabelFormat, bucketTooltipFormat, DAY_MS, HOUR_MS } from '../../../../services/k8s-time-grid.util';
 
 export interface K8sTimeSeries {
   name: string;
@@ -65,7 +65,9 @@ export class K8sTimeChartComponent implements AfterViewInit, OnChanges, OnDestro
     this.chart?.destroy();
 
     const times = this.times;
-    const min = this.windowStart ?? times[0];
+    // The first bucket starts at or before the window start (e.g. a day bucket starts at midnight),
+    // so the axis must begin there, or that point is cut off.
+    const min = times.length ? Math.min(this.windowStart ?? times[0], times[0]) : this.windowStart ?? undefined;
     const max = this.windowEnd ?? (times.length ? times[times.length - 1] + this.stepMs : undefined);
     const windowMs = min !== undefined && max !== undefined ? max - min : 0;
     const unit = this.unit;
@@ -78,8 +80,9 @@ export class K8sTimeChartComponent implements AfterViewInit, OnChanges, OnDestro
 
     const options: Highcharts.Options = {
       chart: { type: 'area', height: this.height, backgroundColor: 'transparent', spacing: [8, 6, 4, 6], animation: false },
-      // No `time.timezone`: Highcharts 12 then uses the browser's timezone, the same one the
+      // Highcharts 12 shows UTC unless told otherwise. Use the browser's timezone, the same one the
       // bucket times were parsed in (parseK8sTimeBucket builds local Dates).
+      time: { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, timezoneOffset: undefined },
       title: { text: undefined },
       credits: { enabled: false },
       legend: { enabled: false },
@@ -92,7 +95,16 @@ export class K8sTimeChartComponent implements AfterViewInit, OnChanges, OnDestro
         minTickInterval: this.stepMs,
         // Whole days for week windows, so a label is never between two day buckets.
         ...(windowMs > DAY_MS + 3_600_000 ? { minTickInterval: DAY_MS } : {}),
-        labels: { format: `{value:${axisLabelFormat(windowMs)}}`, style: { color: '#64748b', fontSize: '10px' } },
+        labels: {
+          // Always horizontal; midnight shows the date, so a 24 hour axis says which day it is.
+          rotation: 0,
+          style: { color: '#64748b', fontSize: '10px' },
+          formatter: function (this: any) {
+            const time = this.axis.chart.time;
+            const midnight = windowMs > 6 * HOUR_MS && time.dateFormat('%H:%M', this.value) === '00:00';
+            return time.dateFormat(midnight ? '%e %b' : axisLabelFormat(windowMs), this.value);
+          }
+        },
         lineColor: '#e2e8f0', tickColor: '#e2e8f0',
         crosshair: { color: '#94a3b8', dashStyle: 'ShortDash', width: 1 }
       },
@@ -129,7 +141,7 @@ export class K8sTimeChartComponent implements AfterViewInit, OnChanges, OnDestro
           let note = '';
           if (partialLast && x === lastTime) note = ' <i>(so far)</i>';
           else if (partialFirst && x === firstTime) note = ' <i>(partial)</i>';
-          let html = `<b>${Highcharts.dateFormat(tooltipFormat, x)}</b>${note}<br/>`;
+          let html = `<b>${this.series.chart.time.dateFormat(tooltipFormat, x)}</b>${note}<br/>`;
           for (const point of this.points ?? []) {
             const value = point.y === null || point.y === undefined
               ? 'No data'

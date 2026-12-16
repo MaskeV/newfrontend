@@ -124,15 +124,15 @@
         <div class="resource-grid-wrap">
             <p *ngIf="charts.length === 0" class="data-unavailable">Resource chart data is unavailable.</p>
 
-            <!-- Line charts row 1: CPU & Memory usage -->
-            <div class="resource-row-two">
-                <div class="card" *ngFor="let c of charts.slice(0, 2)">
+            <!-- Line charts row 1: CPU, Memory and Pods (same width, so their time axes match) -->
+            <div class="resource-row-three">
+                <div class="card" *ngFor="let c of charts.slice(0, 3)">
                     <ng-container *ngTemplateOutlet="chartTpl; context: { $implicit: c }"></ng-container>
                 </div>
             </div>
 
-            <!-- Single row: CPU Breakdown, Memory Breakdown, Disk Usage (Root Filesystem), Pods -->
-            <div class="resource-row-four">
+            <!-- Single row: CPU Breakdown, Memory Breakdown, Disk Usage (Root Filesystem) -->
+            <div class="resource-row-three">
                 <!-- 1. CPU Breakdown -->
                 <div class="card" *ngIf="donuts[0]">
                     <ng-container *ngTemplateOutlet="donutTpl; context: { $implicit: donuts[0] }"></ng-container>
@@ -146,11 +146,6 @@
                 <!-- 3. Disk Usage (Root Filesystem) -->
                 <div class="card" *ngIf="donuts[2]">
                     <ng-container *ngTemplateOutlet="donutTpl; context: { $implicit: donuts[2] }"></ng-container>
-                </div>
-
-                <!-- 4. Pods -->
-                <div class="card" *ngIf="charts[2]">
-                    <ng-container *ngTemplateOutlet="chartTpl; context: { $implicit: charts[2] }"></ng-container>
                 </div>
             </div>
 
