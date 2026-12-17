@@ -45,7 +45,7 @@ interface WorkloadServiceRow {
 }
 
 interface WorkloadLogRow {
-  container: string; ns: string; node: string; open?: boolean;
+  container: string; ns: string; open?: boolean;
   time: string;
   pod: string;
   stream: string;
@@ -68,7 +68,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   loadError = '';
   timeRange = 'Last 30 minutes';
   private dateRange: K8sDateRange | null = null;
-  private dateRangeSubscription = new Subscription();
+  private subscriptions = new Subscription();
   private chartResponse: unknown;
   private chartDetail: Record<string, unknown> = {};
   private chartRange: K8sTimeRange = 'Last 30 minutes';
@@ -102,19 +102,9 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     network: 'M12 6.5a2 2 0 1 0 .01 0M6 17a2 2 0 1 0 .01 0M18 17a2 2 0 1 0 .01 0M11 8.3L7 15.2M13 8.3l4 6.9',
     disk: 'M5 4h14v16H5zM5 14h14M9 17h.01',
     grid: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
-    heart: 'M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.5A4 4 0 0 1 19 10c0 5.5-7 10-7 10z',
-    bell: 'M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4',
-    calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4',
-    search: 'M11 3a8 8 0 1 0 0 16 8 8 0 0 0 0-16z M21 21l-4.35-4.35',
     refresh: 'M23 4v6h-6 M1 20v-6h6 M3.5 9a9 9 0 0 1 14.85-3.36L23 10 M1 14l4.65 4.36A9 9 0 0 0 20.5 15',
-    thumb: 'M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3',
-    chevDown: 'M6 9l6 6 6-6',
-    helm: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z M12 2v6 M12 16v6 M2 12h6 M16 12h6',
-    more: 'M5 12h.01 M12 12h.01 M19 12h.01',
     cube: 'M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z M3.3 7l8.7 5 8.7-5 M12 22V12',
     layers: 'M12 2L2 7l10 5 10-5-10-5z M2 17l10 5 10-5 M2 12l10 5 10-5',
-    copy: 'M8 4v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2z M4 8H2a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-2',
-    download: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4 M7 10l5 5 5-5 M12 15V3',
     expand: 'M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7',
     check: 'M20 6L9 17l-5-5',
     close: 'M18 6L6 18 M6 6l12 12',
@@ -148,14 +138,14 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
-    this.dateRangeSubscription = this.dateService.date$.subscribe(dates => {
+    this.subscriptions.add(this.dateService.date$.subscribe(dates => {
       if (!dates.startdateTime || !dates.enddateTime) return;
       const nextRange = { st: dates.startdateTime, et: dates.enddateTime };
       if (this.dateRange && this.dateRange.st === nextRange.st && this.dateRange.et === nextRange.et) return;
       this.dateRange = nextRange;
       if (this.cluster && this.workload.name !== 'Workload') this.loadWorkload();
-    });
-    this.route.queryParamMap.subscribe(params => {
+    }));
+    this.subscriptions.add(this.route.queryParamMap.subscribe(params => {
       this.workload.name = params.get('name') || params.get('workload') || '-';
       this.workload.namespace = params.get('namespace') || '-';
       this.workload.kind = params.get('type') || params.get('kind') || '-';
@@ -169,11 +159,11 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
         this.workload.name,
       ];
       this.loadWorkload();
-    });
+    }));
   }
 
   ngOnDestroy(): void {
-    this.dateRangeSubscription.unsubscribe();
+    this.subscriptions.unsubscribe();
   }
 
   private loadId = 0;
@@ -183,13 +173,15 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const { name, kind, namespace } = this.workload;
     this.loading = true;
     this.loadError = '';
-    this.yaml = [];
     this.workload.status = '-';
     this.workload.replicas = '-';
     this.workload.age = '-';
     this.workload.labels = '-';
     this.workload.selector = '-';
     this.setUnavailableState();
+    this.logPodFilter = this.logContainerFilter = 'All';
+    this.logSearch = '';
+    this.logPage = 1;
 
     if (!this.cluster || !namespace || namespace === '-' || !name || name === '-' || !kind || kind === '-') {
       this.loading = false;
@@ -222,7 +214,16 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   }
 
   onAggregationChange(): void {
-    if (this.cluster && this.workload.name !== 'Workload') this.loadWorkload();
+    const { name, kind, namespace } = this.workload;
+    if (!this.cluster || !namespace || namespace === '-' || !name || name === '-' || !kind || kind === '-') return;
+    const range = this.requestRange;
+    const requestId = this.loadId;
+    this.k8sApi.chartWorkload(this.cluster, namespace, name, kind, range, undefined, this.aggregation).subscribe({
+      next: chart => {
+        if (requestId === this.loadId) this.updateCharts(chart, this.chartDetail, range);
+      },
+      error: error => console.error('Failed to reload Kubernetes workload chart', error),
+    });
   }
 
   onViewAsChange(): void {
@@ -563,7 +564,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     return {
       time: this.formatDateTime(row['timestamp']),
       pod: String(row['pod'] || ''), container: String(row['container'] || ''),
-      ns: String(row['namespace'] || ''), node: String(row['node'] || ''),
+      ns: String(row['namespace'] || ''),
       stream: this.displayValue(row['stream']),
       msg: this.displayValue(row['message']),
     };
@@ -620,8 +621,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   netChart: K8sChartCard = this.emptyUsageChart('Network I/O', 'network', '#2f80ed');
 
   pods: WorkloadPodRow[] = [];
-  logFilterText = '';
-  isQueryRunning = false;
 
   services: WorkloadServiceRow[] = [];
   logs: WorkloadLogRow[] = [];
@@ -784,27 +783,18 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
   // Logs pagination & filtering
   logSearch = '';
 
-  runLogQuery(): void {
-    this.isQueryRunning = true;
-    this.logPage = 1;
-    setTimeout(() => {
-      this.isQueryRunning = false;
-    }, 350);
-  }
-
   get filteredLogs() {
-    const qTop = this.logSearch.trim().toLowerCase();
-    const qInline = this.logFilterText.trim().toLowerCase();
-    return this.logs.filter(l => {
-      if (qInline && !l.msg.toLowerCase().includes(qInline) && !l.time.toLowerCase().includes(qInline)) {
-        return false;
-      }
-      if (qTop && !l.msg.toLowerCase().includes(qTop) && !l.time.toLowerCase().includes(qTop)) {
-        return false;
-      }
-      return true;
-    });
+    const q = this.logSearch.trim().toLowerCase();
+    const rows = this.logs.filter(l =>
+      (this.logPodFilter === 'All' || l.pod === this.logPodFilter) &&
+      (this.logContainerFilter === 'All' || l.container === this.logContainerFilter));
+    if (!q) return rows;
+    return rows.filter(l => [l.time, l.msg, l.pod, l.container, l.ns, l.stream].some(v => v.toLowerCase().includes(q)));
   }
+  logPodFilter = 'All';
+  logContainerFilter = 'All';
+  get logPodOptions(): string[] { return [...new Set(['All', ...this.logs.map(l => l.pod).filter(Boolean), this.logPodFilter])]; }
+  get logContainerOptions(): string[] { return [...new Set(['All', ...this.logs.map(l => l.container).filter(Boolean), this.logContainerFilter])]; }
   logItemsPerPage = 10;
   logPage = 1;
 
@@ -870,73 +860,7 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     return pages;
   }
 
-  yaml: string[] = [];
-  copiedYaml = false;
-  private copyTimeout: any;
-  isYamlFullscreen = false;
-
-  copyYaml(): void {
-    if (!this.yaml.length) return;
-    const text = this.yaml.join('\n');
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(() => {
-        this.triggerCopiedState();
-      }).catch(() => {
-        this.fallbackCopyText(text);
-      });
-    } else {
-      this.fallbackCopyText(text);
-    }
-  }
-
-  private fallbackCopyText(text: string): void {
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-      this.triggerCopiedState();
-    } catch (e) {
-      console.error('Failed to copy YAML: ', e);
-    }
-  }
-
-  private triggerCopiedState(): void {
-    this.copiedYaml = true;
-    if (this.copyTimeout) clearTimeout(this.copyTimeout);
-    this.copyTimeout = setTimeout(() => {
-      this.copiedYaml = false;
-    }, 2000);
-  }
-
-  downloadYaml(): void {
-    if (!this.yaml.length) return;
-    const text = this.yaml.join('\n');
-    const blob = new Blob([text], { type: 'text/yaml;charset=utf-8;' });
-    const filename = `${this.workload.name || 'manifest'}.yaml`;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  }
-
   isLogsFullscreen = false;
-
-  toggleFullscreenYaml(): void {
-    this.isYamlFullscreen = !this.isYamlFullscreen;
-  }
-
-  closeFullscreenYaml(): void {
-    this.isYamlFullscreen = false;
-  }
 
   toggleFullscreenLogs(): void {
     this.isLogsFullscreen = !this.isLogsFullscreen;
@@ -1005,6 +929,8 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
     const columns: ExportColumn<any>[] = [
       { header: 'Timestamp', field: 'time' },
       { header: 'Pod', field: 'pod' },
+      { header: 'Container', field: 'container' },
+      { header: 'Namespace', field: 'ns' },
       { header: 'Stream', field: 'stream' },
       { header: 'Log Message', field: 'msg' }
     ];
@@ -1018,9 +944,6 @@ export class WorkloadDetailsComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown.escape')
   onEscapeKey(): void {
-    if (this.isYamlFullscreen) {
-      this.closeFullscreenYaml();
-    }
     if (this.isLogsFullscreen) {
       this.closeFullscreenLogs();
     }

@@ -1,20 +1,29 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, ParamMap, Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, ParamMap, provideRouter, Router } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import { DateService } from '../../../../../../services/date.service';
 import { ExportService } from '../../../../../../services/export.service';
 import { K8sApiService } from '../../../../../../services/k8s-api.service';
 import { WorkloadDetailsComponent } from './workload-details.component';
 
+/** Chart series cover the whole time window; missing buckets are null gaps. */
+const values = (data: (number | null)[]): number[] => data.filter((v): v is number => v !== null);
+
 describe('WorkloadDetailsComponent', () => {
   let component: WorkloadDetailsComponent;
   let fixture: ComponentFixture<WorkloadDetailsComponent>;
-  let navigate: jest.Mock;
-  let k8sApi: Record<string, jest.Mock>;
+  let navigate: jest.SpyInstance;
+  let k8sApi: {
+    detailsWorkload: jest.Mock;
+    countWorkload: jest.Mock;
+    chartWorkload: jest.Mock;
+    tableWorkloadPods: jest.Mock;
+    tableWorkloadServices: jest.Mock;
+    tableWorkloadLogs: jest.Mock;
+  };
   let routeParams: Subject<ParamMap>;
 
   beforeEach(async () => {
-    navigate = jest.fn();
     routeParams = new Subject<ParamMap>();
     k8sApi = {
       detailsWorkload: jest.fn().mockReturnValue(of({
@@ -47,7 +56,7 @@ describe('WorkloadDetailsComponent', () => {
       })),
       chartWorkload: jest.fn().mockReturnValue(of({
         series: [{
-          time_bucket: '202501011200',
+          time_bucket: '202612101045',
           cpu_pct_of_request: 25,
           cpu_pct_of_limit: 12.5,
           cpu_usage_nanocores: 125000000,
@@ -79,20 +88,30 @@ describe('WorkloadDetailsComponent', () => {
       tableWorkloadLogs: jest.fn().mockReturnValue(of([{
         timestamp: '202501011200',
         pod: 'payments-api-123',
+        container: 'api',
+        namespace: 'payments',
         stream: 'stderr',
         message: 'request failed'
+      }, {
+        timestamp: '202501011201',
+        pod: 'payments-api-456',
+        container: 'sidecar',
+        namespace: 'payments',
+        stream: 'stdout',
+        message: 'listening on 8080'
       }]))
     };
     await TestBed.configureTestingModule({
       imports: [WorkloadDetailsComponent],
       providers: [
+        // provideRouter first: it registers its own ActivatedRoute, which the mock below must override.
+        provideRouter([]),
         {
           provide: ActivatedRoute,
           useValue: {
             queryParamMap: routeParams.asObservable()
           }
         },
-        { provide: Router, useValue: { navigate } },
         { provide: ExportService, useValue: {} },
         { provide: DateService, useValue: { date$: of({ startdateTime: '202612101030', enddateTime: '202612101100' }) } },
         { provide: K8sApiService, useValue: k8sApi }
@@ -100,6 +119,7 @@ describe('WorkloadDetailsComponent', () => {
     })
     .compileComponents();
 
+    navigate = jest.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     fixture = TestBed.createComponent(WorkloadDetailsComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
@@ -136,12 +156,12 @@ describe('WorkloadDetailsComponent', () => {
     expect(component.kpis.find(kpi => kpi.label === 'CPU Usage (avg)')?.value).toBe('125 mCores');
     expect(component.pods[0].name).toBe('payments-api-123');
     expect(component.logs[0].stream).toBe('stderr');
-    expect(component.usageCharts[0].series[0].data).toEqual([25]);
-    expect(component.netChart.series[0].data[0]).toBe(0.008);
-    expect(component.netChart.maxValue).toBeCloseTo(0.0088);
-    expect(component.line(component.netChart.series[0].data, 300, 100, 0, component.netChart.maxValue)).toContain(' ');
+    expect(values(component.usageCharts[0].series[0].data)).toEqual([125]);
+    expect(component.netChart.unit).toBe(' Kbps');
+    expect(component.netChart.series.map(s => s.name)).toEqual(['Incoming', 'Outgoing']);
+    expect(values(component.netChart.series[0].data)).toEqual([8]);
+    expect(values(component.netChart.series[1].data)).toEqual([16]);
     expect(component.resourceMetrics.every(metric => metric.hasPie)).toBe(true);
-    expect(component.yaml).toEqual([]);
     expect(k8sApi.countWorkload).toHaveBeenCalledWith(
       'prod-cluster',
       'payments',
@@ -160,9 +180,14 @@ describe('WorkloadDetailsComponent', () => {
     );
   });
 
-  it('reloads workload charts using the selected aggregation', () => {
+  it('reloads only the chart when the aggregation changes', () => {
+    k8sApi.detailsWorkload.mockClear();
+    k8sApi.tableWorkloadLogs.mockClear();
     component.aggregation = 'max';
     component.onAggregationChange();
+
+    expect(k8sApi.detailsWorkload).not.toHaveBeenCalled();
+    expect(k8sApi.tableWorkloadLogs).not.toHaveBeenCalled();
 
     expect(k8sApi.chartWorkload).toHaveBeenLastCalledWith(
       'prod-cluster',
@@ -181,15 +206,51 @@ describe('WorkloadDetailsComponent', () => {
 
     component.viewAs = 'limit';
     component.onViewAsChange();
-    expect(component.usageCharts[0].series[0].data).toEqual([12.5]);
+    expect(values(component.usageCharts[0].series[0].data)).toEqual([12.5]);
     expect(component.usageCharts[0].unit).toBe('%');
 
     component.viewAs = 'absolute';
     component.onViewAsChange();
-    expect(component.usageCharts[0].series[0].data).toEqual([125]);
-    expect(component.usageCharts[0].unit).toBe('mCores');
-    expect(component.usageCharts[1].series[0].data).toEqual([1]);
-    expect(component.usageCharts[1].unit).toBe('MiB');
+    expect(values(component.usageCharts[0].series[0].data)).toEqual([125]);
+    expect(component.usageCharts[0].unit).toBe(' mCores');
+    expect(values(component.usageCharts[1].series[0].data)).toEqual([1]);
+    expect(component.usageCharts[1].unit).toBe(' MiB');
+  });
+
+  it('shows pod, container and namespace columns in the logs table and no YAML card', () => {
+    const el: HTMLElement = fixture.nativeElement;
+    const headers = Array.from(el.querySelectorAll('.logs-section thead th')).map(th => th.textContent?.trim());
+    expect(headers).toEqual(['Timestamp', 'Pod', 'Container', 'Namespace', 'Log message']);
+    expect(headers).not.toContain('Source');
+    expect(el.querySelector('.yaml-card')).toBeNull();
+    expect(el.textContent).not.toContain('YAML');
+
+    const firstRow = el.querySelector('.logs-section tbody tr') as HTMLElement;
+    const links = Array.from(firstRow.querySelectorAll('a')) as HTMLAnchorElement[];
+    expect(links.map(a => a.textContent?.trim())).toEqual(['payments-api-123', 'api', 'payments']);
+    // container link opens the pod it belongs to
+    expect(links[1].getAttribute('href')).toContain('/pod-details');
+    expect(links[1].getAttribute('href')).toContain('pod=payments-api-123');
+    expect(links[2].getAttribute('href')).toContain('/namespace-details');
+  });
+
+  it('filters logs by pod, container and search text', () => {
+    expect(component.filteredLogs.length).toBe(2);
+    expect(component.logPodOptions).toEqual(['All', 'payments-api-123', 'payments-api-456']);
+    expect(component.logContainerOptions).toEqual(['All', 'api', 'sidecar']);
+
+    component.logPodFilter = 'payments-api-456';
+    expect(component.filteredLogs.map(l => l.container)).toEqual(['sidecar']);
+
+    component.logPodFilter = 'All';
+    component.logContainerFilter = 'api';
+    expect(component.filteredLogs.map(l => l.pod)).toEqual(['payments-api-123']);
+
+    component.logContainerFilter = 'All';
+    component.logSearch = 'LISTENING';
+    expect(component.filteredLogs.map(l => l.msg)).toEqual(['listening on 8080']);
+    component.logSearch = 'sidecar';
+    expect(component.filteredLogs.length).toBe(1);
   });
 
   it('shows unavailable states when chart and allocation values are null', () => {
@@ -200,7 +261,7 @@ describe('WorkloadDetailsComponent', () => {
     }));
     k8sApi.chartWorkload.mockReturnValueOnce(of({
       series: [{
-        time_bucket: '202501011200',
+        time_bucket: '202612101045',
         cpu_pct_of_request: null,
         memory_pct_of_request: null,
         network_rx_bytes_per_sec: null,

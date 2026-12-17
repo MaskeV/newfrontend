@@ -51,11 +51,16 @@
     text-rendering: optimizeLegibility;
 }
 
-*, *::before, *::after {
+*,
+*::before,
+*::after {
     box-sizing: border-box;
 }
 
-button, input, select, textarea {
+button,
+input,
+select,
+textarea {
     font-family: inherit;
 }
 
@@ -1125,14 +1130,14 @@ tbody tr:hover {
 }
 
 /* ---------- Bottom row ---------- */
-.three-col {
+.logs-section {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     align-items: stretch;
 }
 
-.three-col>.card {
+.logs-section>.card {
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -1141,12 +1146,12 @@ tbody tr:hover {
     justify-content: flex-start;
 }
 
-.three-col>.card .card-head {
+.logs-section>.card .card-head {
     margin-bottom: 8px;
     flex-shrink: 0;
 }
 
-.three-col>.card .tbl-wrap {
+.logs-section>.card .tbl-wrap {
     flex: 1 1 auto;
     min-height: 0;
     max-height: 240px;
@@ -1154,38 +1159,17 @@ tbody tr:hover {
     overflow-x: auto;
 }
 
-.three-col table.compact {
+.logs-section table.compact {
     width: 100%;
 }
 
-.three-col .col-timestamp {
+.logs-section .col-timestamp {
     width: 130px;
     min-width: 130px;
     text-align: left !important;
 }
 
-.three-col .col-type {
-    width: 75px;
-    min-width: 75px;
-    text-align: left !important;
-}
-
-.three-col .col-reason {
-    width: 120px;
-    min-width: 110px;
-    text-align: left !important;
-}
-
-.three-col .col-message,
-.three-col .col-log-msg,
-.three-col td.ellipsis,
-.three-col td.code-msg {
-    text-align: left !important;
-}
-
-.three-col .col-action {
-    width: 30px;
-    min-width: 30px;
+.logs-section .col-log-msg {
     text-align: left !important;
 }
 
@@ -1419,79 +1403,8 @@ tbody tr:hover {
     color: #b91c1c;
 }
 
-.yaml-card {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-}
-
-.yaml-actions {
-    display: flex;
-    gap: 6px;
-    align-items: center;
-}
-
-.copy-feedback {
-    margin-left: 3px;
-    font-size: 10px;
-    font-weight: 600;
-    color: #16a34a;
-}
-
-.yaml {
-    background: #f8fafc;
-    color: #1e293b;
-    border: 1px solid #e2e8f0;
-    border-radius: 6px;
-    margin: 0;
-    padding: 10px 12px;
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: 240px;
-    overflow-y: auto;
-    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
-    line-height: 1.6;
-    scrollbar-width: thin;
-    scrollbar-color: #cbd5e1 #f1f5f9;
-    box-sizing: border-box;
-}
-
-.yaml::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-}
-
-.yaml::-webkit-scrollbar-track {
-    background: #f1f5f9;
-}
-
-.yaml::-webkit-scrollbar-thumb {
-    background: #cbd5e1;
-    border-radius: 3px;
-}
-
-.yaml .yl {
-    display: block;
-    white-space: pre;
-    color: #1e293b;
-}
-
-.yaml i {
-    display: inline-block;
-    width: 26px;
-    color: #94a3b8;
-    font-style: normal;
-    user-select: none;
-    text-align: right;
-    padding-right: 8px;
-    margin-right: 8px;
-    border-right: 1px solid #e2e8f0;
-}
-
-/* Fullscreen Modals (YAML, Events, Logs) */
-.modal-fullscreen-backdrop,
-.yaml-fullscreen-backdrop {
+/* Fullscreen logs modal */
+.modal-fullscreen-backdrop {
     position: fixed;
     top: 0;
     left: 0;
@@ -1508,8 +1421,7 @@ tbody tr:hover {
     animation: modalFadeIn 0.18s ease-out;
 }
 
-.modal-fullscreen-card,
-.yaml-fullscreen-modal {
+.modal-fullscreen-card {
     background: #ffffff;
     width: 100%;
     max-width: 1100px;
@@ -1522,8 +1434,7 @@ tbody tr:hover {
     border: 1px solid #e2e8f0;
 }
 
-.modal-fullscreen-header,
-.yaml-modal-header {
+.modal-fullscreen-header {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -1533,31 +1444,27 @@ tbody tr:hover {
     gap: 12px;
 }
 
-.modal-fullscreen-title,
-.yaml-modal-title {
+.modal-fullscreen-title {
     display: flex;
     align-items: center;
     gap: 12px;
 }
 
-.modal-fullscreen-title h3,
-.yaml-modal-title h3 {
+.modal-fullscreen-title h3 {
     margin: 0;
     font-size: 15px;
     font-weight: 700;
     color: #0f172a;
 }
 
-.modal-meta-badge,
-.yaml-meta-badge {
+.modal-meta-badge {
     font-size: 11px;
     color: #64748b;
     margin-top: 2px;
     display: block;
 }
 
-.modal-fullscreen-actions,
-.yaml-modal-actions {
+.modal-fullscreen-actions {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -1629,58 +1536,7 @@ tbody tr:hover {
     color: #b91c1c;
 }
 
-.yaml-modal-body {
-    flex: 1 1 auto;
-    overflow: hidden;
-    padding: 16px 20px;
-    background: #f8fafc;
-}
-
-.yaml-modal-code {
-    height: 100% !important;
-    max-height: 100% !important;
-    min-height: 100% !important;
-    margin: 0;
-    border: 1px solid #e2e8f0;
-    background: #ffffff;
-    border-radius: 8px;
-    padding: 14px;
-    font-size: 12px;
-    line-height: 1.65;
-}
-
-.yaml-modal-footer {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 10px 20px;
-    background: #ffffff;
-    border-top: 1px solid #e2e8f0;
-    font-size: 11px;
-    color: #64748b;
-}
-
-.yaml-modal-footer kbd {
-    background: #f1f5f9;
-    border: 1px solid #cbd5e1;
-    border-radius: 4px;
-    padding: 1px 5px;
-    font-size: 10px;
-    font-family: inherit;
-    color: #334155;
-}
-
 @keyframes modalFadeIn {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
-}
-
-@keyframes yamlFadeIn {
     from {
         opacity: 0;
     }
@@ -1795,7 +1651,6 @@ tbody tr:hover {
 @media (max-width: 1100px) {
 
     .two-col,
-    .three-col,
     .chart-grid {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1813,7 +1668,7 @@ tbody tr:hover {
 
     .topbar,
     .title-row,
-    .panel-head {
+.panel-head {
         flex-direction: column;
         align-items: flex-start;
         gap: 8px;
@@ -1838,19 +1693,16 @@ tbody tr:hover {
         -webkit-overflow-scrolling: touch;
     }
 
-    .modal-fullscreen-header,
-    .yaml-modal-header {
+    .modal-fullscreen-header {
         padding: 12px 14px;
     }
 
     .modal-fullscreen-body,
-    .modal-fullscreen-body.tbl-wrap,
-    .yaml-modal-body {
+.modal-fullscreen-body.tbl-wrap {
         padding: 12px 14px;
     }
 
-    .modal-pagination,
-    .yaml-modal-footer {
+    .modal-pagination {
         padding: 10px 14px;
     }
 }
@@ -1861,15 +1713,12 @@ tbody tr:hover {
     }
 
     .modal-fullscreen-header,
-    .yaml-modal-header,
     .modal-fullscreen-body,
-    .modal-fullscreen-body.tbl-wrap,
-    .yaml-modal-body {
+.modal-fullscreen-body.tbl-wrap {
         padding: 10px 10px;
     }
 
-    .modal-pagination,
-    .yaml-modal-footer {
+    .modal-pagination {
         padding: 8px 10px;
     }
 }
@@ -1888,4 +1737,13 @@ tbody tr:hover {
 .head-controls .resource-aggregation-control select option {
     font-size: 12px !important;
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+}
+.log-filter {
+    padding: 5px 8px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: #1e293b;
+    font-size: 12px;
+    max-width: 180px;
 }
