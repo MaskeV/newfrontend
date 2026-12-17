@@ -233,6 +233,8 @@ export class K8sApiService {
   tableWorkloadPods(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadPods', { cluster, namespace, name, kind, ...k8sRange(range) }); }
   tableWorkloadServices(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange) { return this.get<any[]>('table/workloadServices', { cluster, namespace, name, kind, ...k8sRange(range) }); }
   tableWorkloadLogs(cluster: string, namespace: string, name: string, kind: string | undefined, range: K8sTimeRange, size?: number) { return this.get<any[]>('table/workloadLogs', { cluster, namespace, name, kind, size: size?.toString(), ...k8sRange(range) }); }
+  /** Newest logs of every pod the service selects, in one list (the backend caps size at 1000). */
+  tableServiceLogs(cluster: string, namespace: string, service: string, range: K8sTimeRange, size?: number) { return this.get<any[]>('table/serviceLogs', { cluster, namespace, service, size: size?.toString(), ...k8sRange(range) }); }
   tableServices(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/services', { cluster, namespace, ...k8sRange(range) }); }
   tableServiceDetails(cluster: string, namespace: string, service: string, range: K8sTimeRange) { return this.get('table/serviceDetails', { cluster, namespace, service, ...k8sRange(range) }); }
   tablePvcs(cluster: string, namespace: string, range: K8sTimeRange) { return this.get<any[]>('table/pvcs', { cluster, namespace, ...k8sRange(range) }); }

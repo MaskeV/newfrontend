@@ -13,14 +13,14 @@ describe('ServiceDetailsComponent', () => {
   let api: {
     tableServiceDetails: jest.Mock;
     tableServices: jest.Mock;
-    tablePage: jest.Mock;
+    tableServiceLogs: jest.Mock;
     chartPod: jest.Mock;
   };
 
   const range = { st: '202612101030', et: '202612101100' };
   const dateRange = new BehaviorSubject({ startdateTime: range.st, enddateTime: range.et });
+  
   const logQuery = { cluster: 'cluster-a', namespace: 'default', service: 'api' };
-
   const text = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
   const links = () => Array.from((fixture.nativeElement as HTMLElement).querySelectorAll<HTMLAnchorElement>('.logs-table a'));
   const create = () => {
@@ -38,12 +38,11 @@ describe('ServiceDetailsComponent', () => {
         endpoints: [{ ip: '10.1.0.1', ready: true, node: 'node-1', pod: 'api-1' }]
       })),
       tableServices: jest.fn().mockReturnValue(of([{ name: 'api' }, { name: 'worker', type: 'ClusterIP' }])),
-      tablePage: jest.fn().mockImplementation((_path, _params, _range, page: number, size: number) => of({
-        rows: Array.from({ length: size }, (_, i) => ({
-          timestamp: '202612101045', message: `log ${(page - 1) * size + i}`, pod: 'api-1', namespace: 'default'
-        })),
-        page, size, totalRows: 23, totalPages: Math.ceil(23 / size)
-      })),
+      tableServiceLogs: jest.fn().mockReturnValue(of([
+        { timestamp: '202612101046', message: 'GET /health 200', pod: 'api-1', container: 'api', namespace: 'default' },
+        { timestamp: '202612101045', message: 'proxy ready', pod: 'api-2', container: 'istio-proxy', namespace: 'default' },
+        { timestamp: '202612101044', message: 'connection refused', pod: 'api-2', container: 'api', namespace: 'default' }
+      ])),
       chartPod: jest.fn().mockReturnValue(of({
         series: [{ time_bucket: '202612101045', network_rx_bytes_per_sec: 125000, network_tx_bytes_per_sec: 250000 }]
       }))
@@ -65,8 +64,9 @@ describe('ServiceDetailsComponent', () => {
 
     expect(api.tableServiceDetails).toHaveBeenCalledTimes(1);
     expect(api.tableServices).toHaveBeenCalledTimes(1);
-    expect(api.tablePage).toHaveBeenCalledTimes(1);
-    expect(api.tablePage).toHaveBeenCalledWith('serviceLogs', logQuery, range, 1, 10);
+    // logs of ALL served pods in one call - no pod needs to be picked and nothing re-fetches while filtering
+    expect(api.tableServiceLogs).toHaveBeenCalledTimes(1);
+    expect(api.tableServiceLogs).toHaveBeenCalledWith('cluster-a', 'default', 'api', range, 1000);
     expect(api.chartPod).toHaveBeenCalledTimes(1);
     expect(api.chartPod).toHaveBeenCalledWith('cluster-a', 'default', 'api-1', range);
   });
@@ -96,38 +96,57 @@ describe('ServiceDetailsComponent', () => {
   it('links the pod and namespace of each log row', () => {
     create();
 
-    const [pod, namespace] = links();
+    const [pod, container, namespace] = links();
     expect(pod.textContent?.trim()).toBe('api-1');
     expect(pod.getAttribute('href')).toContain('/pod-details?pod=api-1');
     expect(pod.getAttribute('href')).toContain('cluster=cluster-a');
+    // the container link opens the pod it belongs to
+    expect(container.textContent?.trim()).toBe('api');
+    expect(container.getAttribute('href')).toContain('/pod-details?pod=api-1');
     expect(namespace.textContent?.trim()).toBe('default');
     expect(namespace.getAttribute('href')).toContain('/namespace-details?namespace=default');
   });
 
-  it('asks the server for one page of logs at a time', () => {
+  it('shows Pod, Container and Namespace columns instead of Source', () => {
     create();
-    expect(component.logs).toHaveLength(10);
-    expect(component.logsTotalPages).toBe(3);
 
-    component.goToLogsPage(2);
-    expect(api.tablePage).toHaveBeenLastCalledWith('serviceLogs', logQuery, range, 2, 10);
-
-    component.setLogsPerPage(5);
-    expect(component.logsPage).toBe(1);
-    expect(component.logs).toHaveLength(5);
-    expect(api.tablePage).toHaveBeenCalledTimes(3);
+    const headers = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.logs-table th'))
+      .map(th => th.textContent?.trim());
+    expect(headers).toEqual(['Timestamp', 'Pod', 'Container', 'Namespace', 'Log message']);
+    expect(component.logs.total).toBe(3);
   });
 
-  it('ignores pages outside the range', () => {
+  it('filters logs by pod, container and text without calling the API again', () => {
     create();
+    expect(component.logs.podOptions).toEqual(['All', 'api-1', 'api-2']);
+    expect(component.logs.containerOptions).toEqual(['All', 'api', 'istio-proxy']);
 
-    component.goToLogsPage(0);
-    component.goToLogsPage(4);
-    expect(api.tablePage).toHaveBeenCalledTimes(1);
+    component.logs.podFilter = 'api-2';
+    expect(component.logs.filtered.map(l => l.message)).toEqual(['proxy ready', 'connection refused']);
+
+    component.logs.containerFilter = 'api';
+    expect(component.logs.filtered.map(l => l.message)).toEqual(['connection refused']);
+
+    component.logs.podFilter = component.logs.containerFilter = 'All';
+    component.logs.search = 'ISTIO';
+    expect(component.logs.filtered.map(l => l.pod)).toEqual(['api-2']);
+
+    expect(api.tableServiceLogs).toHaveBeenCalledTimes(1);
+  });
+
+  it('pages logs in memory', () => {
+    create();
+    component.logs.setSize(2);
+
+    expect(component.logs.totalPages).toBe(2);
+    expect(component.logs.paged).toHaveLength(2);
+    component.logs.page = 2;
+    expect(component.logs.paged).toHaveLength(1);
+    expect(api.tableServiceLogs).toHaveBeenCalledTimes(1);
   });
 
   it('reports a failed log request', () => {
-    api.tablePage.mockReturnValue(of(null));
+    api.tableServiceLogs.mockReturnValue(of(null));
     create();
 
     expect(component.logsError).toBe(true);

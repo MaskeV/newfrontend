@@ -234,65 +234,79 @@
     </div>
     </div>
 
-    <!-- Logs -->
+    <!-- Logs: every pod behind the service unless a pod / container is picked -->
     <div class="section-card">
         <div class="section-header">
             <div>
                 <h2>Logs</h2>
-                <div class="section-subtitle">Logs for the selected time range.</div>
+                <div class="section-subtitle">
+                    Logs of all pods behind this service for the selected time range<ng-container
+                        *ngIf="logs.rows.length >= logLimit"> (newest {{ logLimit }})</ng-container>.
+                </div>
+            </div>
+            <div class="header-filters">
+                <select class="log-filter" aria-label="Filter by pod" [(ngModel)]="logs.podFilter" (ngModelChange)="logs.page = 1">
+                    <option *ngFor="let o of logs.podOptions" [value]="o">{{ o === 'All' ? 'All pods' : o }}</option>
+                </select>
+                <select class="log-filter" aria-label="Filter by container" [(ngModel)]="logs.containerFilter" (ngModelChange)="logs.page = 1">
+                    <option *ngFor="let o of logs.containerOptions" [value]="o">{{ o === 'All' ? 'All containers' : o }}</option>
+                </select>
+                <div class="k8s-table-search">
+                    <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="11" cy="11" r="7" />
+                        <path d="M21 21l-4.35-4.35" />
+                    </svg>
+                    <input type="text" placeholder="Search..." aria-label="Search logs" [(ngModel)]="logs.search"
+                        (ngModelChange)="logs.page = 1" />
+                </div>
             </div>
         </div>
-        <p class="chart-empty" *ngIf="logsLoading && !logs.length">Loading logs…</p>
+        <p class="chart-empty" *ngIf="logsLoading && !logs.rows.length">Loading logs…</p>
         <p class="chart-empty" *ngIf="!logsLoading && logsError">Could not load logs for this time range.</p>
-        <p class="chart-empty" *ngIf="!logsLoading && !logsError && !logs.length">No logs found for this time range.</p>
-        <ng-container *ngIf="logs.length">
+        <p class="chart-empty" *ngIf="!logsLoading && !logsError && !logs.rows.length">No logs found for this time range.</p>
+        <ng-container *ngIf="logs.rows.length">
             <div class="logs-scroll">
                 <table class="data-table logs-table">
+                    <colgroup>
+                        <col class="col-time" /><col class="col-pod" /><col class="col-container" /><col class="col-ns" /><col />
+                    </colgroup>
                     <thead>
                         <tr>
                             <th>Timestamp</th>
                             <th>Pod</th>
+                            <th>Container</th>
                             <th>Namespace</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr *ngFor="let log of logs">
+                        <tr *ngFor="let log of logs.paged">
                             <td class="nowrap">{{ log.timestamp }}</td>
-                            <td class="nowrap">
-                                <a class="link" *ngIf="log.pod; else none" [routerLink]="['/pod-details']"
+                            <td class="cell-clip">
+                                <a class="link" *ngIf="log.pod; else none" [title]="log.pod" [routerLink]="['/pod-details']"
                                     [queryParams]="{ pod: log.pod, name: log.pod, namespace: log.namespace, cluster: cluster }">{{ log.pod }}</a>
                             </td>
-                            <td class="nowrap">
-                                <a class="link" [routerLink]="['/namespace-details']"
+                            <td class="cell-clip">
+                                <a class="link" *ngIf="log.container && log.pod; else plainContainer" [title]="'Open this container\'s pod'"
+                                    [routerLink]="['/pod-details']"
+                                    [queryParams]="{ pod: log.pod, name: log.pod, namespace: log.namespace, cluster: cluster }">{{ log.container }}</a>
+                                <ng-template #plainContainer>{{ log.container || '-' }}</ng-template>
+                            </td>
+                            <td class="cell-clip">
+                                <a class="link" *ngIf="log.namespace; else none" [title]="log.namespace" [routerLink]="['/namespace-details']"
                                     [queryParams]="{ namespace: log.namespace, name: log.namespace, cluster: cluster }">{{ log.namespace }}</a>
                             </td>
                             <td>
                                 <div class="log-msg" [class.open]="log.open" (click)="log.open = !log.open" title="Click to expand">{{ log.message }}</div>
                             </td>
                         </tr>
+                        <tr *ngIf="!logs.total">
+                            <td colspan="5" class="chart-empty">No logs match your filter.</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>
-            <div class="mrum-pagination-container">
-                <div class="mrum-showing-text">
-                    Showing {{ (logsPage - 1) * logsPerPage + 1 }} to {{ (logsPage - 1) * logsPerPage + logs.length }} of {{ logsTotal }} logs
-                </div>
-                <div class="mrum-pagination-controls">
-                    <label class="mrum-per-page">
-                        <input type="number" min="1" [ngModel]="logsPerPage" (change)="setLogsPerPage(+$any($event.target).value)" />
-                        <span>per page</span>
-                    </label>
-                    <div class="mrum-pager">
-                        <button type="button" class="mrum-pager-btn" (click)="goToLogsPage(logsPage - 1)"
-                            [disabled]="logsPage === 1" aria-label="Previous page"><i class="bi bi-chevron-left"></i></button>
-                        <button type="button" class="mrum-pager-btn" *ngFor="let p of pageNumbers(logsPage, logsTotalPages)"
-                            [class.active]="logsPage === p" (click)="goToLogsPage(+p)" [disabled]="p === '...'">{{ p }}</button>
-                        <button type="button" class="mrum-pager-btn" (click)="goToLogsPage(logsPage + 1)"
-                            [disabled]="logsPage === logsTotalPages" aria-label="Next page"><i class="bi bi-chevron-right"></i></button>
-                    </div>
-                </div>
-            </div>
+            <ng-container *ngTemplateOutlet="pager; context: { table: logs, noun: 'logs' }"></ng-container>
         </ng-container>
     </div>
 

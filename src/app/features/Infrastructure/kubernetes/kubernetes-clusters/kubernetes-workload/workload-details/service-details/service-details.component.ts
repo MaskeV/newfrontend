@@ -50,6 +50,7 @@ interface LogRow {
   timestamp: string;
   message: string;
   pod: string;
+  container: string;
   namespace: string;
   open: boolean;
 }
@@ -81,6 +82,37 @@ class ClientTable<T extends object> {
   set(rows: T[]): void { this.rows = rows; this.page = 1; }
   setSize(size: number): void { this.size = size > 0 ? size : 10; this.page = 1; }
 }
+
+/** Logs of every served pod, filtered by pod / container / text and paged in memory. */
+class LogsTable extends ClientTable<LogRow> {
+  podFilter = 'All';
+  containerFilter = 'All';
+
+  override get filtered(): LogRow[] {
+    const q = this.search.trim().toLowerCase();
+    return this.rows.filter(l =>
+      (this.podFilter === 'All' || l.pod === this.podFilter) &&
+      (this.containerFilter === 'All' || l.container === this.containerFilter) &&
+      (!q || [l.timestamp, l.message, l.pod, l.container, l.namespace].some(v => v.toLowerCase().includes(q))));
+  }
+
+  get podOptions(): string[] { return this.options(this.rows.map(l => l.pod), this.podFilter); }
+  get containerOptions(): string[] { return this.options(this.rows.map(l => l.container), this.containerFilter); }
+
+  reset(): void {
+    this.rows = [];
+    this.search = '';
+    this.podFilter = this.containerFilter = 'All';
+    this.page = 1;
+  }
+
+  private options(values: string[], selected: string): string[] {
+    return [...new Set(['All', ...values.filter(Boolean).sort(), selected])];
+  }
+}
+
+/** Newest log lines requested for the whole service (the backend allows at most 1000). */
+export const SERVICE_LOG_LIMIT = 1000;
 
 /** Most served pods whose traffic is summed for the network chart. */
 const MAX_TRAFFIC_PODS = 10;
@@ -119,12 +151,10 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
   readonly servedPods = new ClientTable<PodRow>();
   readonly relatedServices = new ClientTable<RelatedServiceRow>();
 
-  logs: LogRow[] = [];
+  readonly logs = new LogsTable();
   logsLoading = false;
   logsError = false;
-  logsTotal = 0;
-  logsPage = 1;
-  logsPerPage = 10;
+  readonly logLimit = SERVICE_LOG_LIMIT;
 
   private dateRange: K8sDateRange | null = null;
   private get requestRange(): K8sTimeRange { return this.dateRange ?? this.timeRange; }
@@ -165,9 +195,7 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
     const id = ++this.loadId;
     this.apply(null, null);
     this.logsSubscription?.unsubscribe();
-    this.logs = [];
-    this.logsTotal = 0;
-    this.logsPage = 1;
+    this.logs.reset();
     this.logsLoading = this.logsError = false;
     this.unavailableSections = [];
 
@@ -300,40 +328,25 @@ export class ServiceDetailsComponent implements OnInit, OnDestroy {
         : card.icon === 'arrow-up' ? { ...card, value: latestMbps(TX_KEY) } : card);
   }
 
-  /* ---------- logs (one server page at a time) ---------- */
+  /* ---------- logs: all served pods by default, filtered and paged in memory ---------- */
   loadLogs(): void {
     this.logsSubscription?.unsubscribe();
     this.logsLoading = true;
     this.logsError = false;
-    this.logsSubscription = this.api.tablePage<Rec>('serviceLogs',
-      { cluster: this.cluster, namespace: this.namespace, service: this.serviceName },
-      this.requestRange, this.logsPage, this.logsPerPage
+    this.logsSubscription = this.api.tableServiceLogs(
+      this.cluster, this.namespace, this.serviceName, this.requestRange, SERVICE_LOG_LIMIT
     ).subscribe(result => {
       this.logsLoading = false;
-      this.logsError = result === null;
-      this.logsTotal = result?.totalRows ?? 0;
-      this.logs = (result?.rows ?? []).map(r => ({
+      this.logsError = !Array.isArray(result);
+      this.logs.set((Array.isArray(result) ? result : []).map(r => ({
         timestamp: formatDateTime(r['timestamp']),
         message: textOf(r['message']),
         pod: String(r['pod'] || ''),
+        container: String(r['container'] || ''),
         namespace: String(r['namespace'] || this.namespace),
         open: false,
-      }));
+      })));
     });
-  }
-
-  get logsTotalPages(): number { return Math.max(1, Math.ceil(this.logsTotal / this.logsPerPage)); }
-
-  goToLogsPage(page: number): void {
-    if (page < 1 || page > this.logsTotalPages || page === this.logsPage) return;
-    this.logsPage = page;
-    this.loadLogs();
-  }
-
-  setLogsPerPage(size: number): void {
-    this.logsPerPage = size > 0 ? size : 10;
-    this.logsPage = 1;
-    this.loadLogs();
   }
 
   /* ---------- navigation ---------- */
