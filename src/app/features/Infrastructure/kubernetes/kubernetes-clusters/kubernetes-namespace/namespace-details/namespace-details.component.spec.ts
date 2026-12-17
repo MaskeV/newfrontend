@@ -50,17 +50,25 @@ describe('NamespaceDetailsComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('links pod, container and service in the log table', () => {
-    const [pod, container, service] = logLinks(0);
+  it('links pod and container, with no service column, in the log table', () => {
+    const [pod, container, ...rest] = logLinks(0);
 
     expect(pod).toContain('/pod-details?pod=api-7d9f8b6c5d-x2k4p');
     expect(container).toBe(pod);
-    expect(service).toContain('/service-details?service=api');
+    expect(rest).toEqual([]);
   });
 
-  it('leaves the service empty when none matches the pod', () => {
-    expect(component.logs[1].service).toBe('');
-    expect(logLinks(1).length).toBe(2);
+  it('filters logs by pod, container and search text', () => {
+    component.logPodFilter = 'worker-0';
+    expect(component.filteredLogs.map(l => l.msg)).toEqual(['ready']);
+
+    component.logPodFilter = 'All';
+    component.logContainerFilter = 'server';
+    expect(component.filteredLogs.map(l => l.msg)).toEqual(['started']);
+
+    component.logContainerFilter = 'All';
+    component.logSearch = 'worker';
+    expect(component.filteredLogs.map(l => l.msg)).toEqual(['ready']);
   });
 
   it('shows no quotas, events, created or age in the page header', () => {

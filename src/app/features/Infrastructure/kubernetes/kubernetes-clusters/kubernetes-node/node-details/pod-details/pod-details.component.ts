@@ -109,7 +109,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   get vmTotal(): number { return (!!this.vmSearch.trim()) ? this.filteredVolumeMounts.length : this.vmTable.total; }
   private logTable = new PagedTable(
     () => this.logFiltering,
-    () => this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, this.requestRange),
+    () => this.api.tableLogs(this.cluster, this.podMeta.namespace, this.podName, this.requestRange, 1000),
     () => this.api.tablePage('logs', { cluster: this.cluster, namespace: this.podMeta.namespace, pod: this.podName }, this.requestRange, this.logPage, this.logSize),
     rows => this.logs = rows.map((row: any) => ({
         timestamp: dash(row.timestamp), message: dash(row.message), open: false,
@@ -152,6 +152,8 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
       this.podName = name || '';
       this.cluster = params.get('cluster') || '';
       this.podMeta.namespace = params.get('namespace') || '';
+      this._logContainerFilter = 'All';
+      this._logSearch = '';
       this.breadcrumbs = ['Kubernetes', this.cluster, 'Namespaces', this.podMeta.namespace, 'Pods'];
       if (this.podName && this.podMeta.namespace && this.cluster) this.loadPod();
     });
@@ -698,7 +700,7 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
   private _logContainerFilter = 'All';
   get logContainerFilter(): string { return this._logContainerFilter; }
   set logContainerFilter(v: string) { this._logContainerFilter = v; this._logPage = 1; this.logTable.load(); }
-  get logContainerOptions(): string[] { return ['All', ...this.containers.map(c => String(c.name))]; }
+  get logContainerOptions(): string[] { return [...new Set(['All', ...this.containers.map(c => String(c.name)), this._logContainerFilter])]; }
   get logFiltering(): boolean { return !!this.logSearch.trim() || this._logContainerFilter !== 'All'; }
 
   get filteredLogs() {
@@ -707,7 +709,8 @@ export class PodDetailsComponent implements OnInit, OnDestroy {
     if (!q) return byContainer;
     return byContainer.filter(l =>
       l.timestamp.toLowerCase().includes(q) ||
-      l.message.toLowerCase().includes(q)
+      l.message.toLowerCase().includes(q) ||
+      (l.container ?? '').toLowerCase().includes(q)
     );
   }
   logItemsPerPage = 10;

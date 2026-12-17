@@ -949,6 +949,12 @@ button, input, textarea {
     margin-bottom: 16px;
 }
 
+/* every table gets the full width */
+.two-col-row,
+.three-col-row {
+    grid-template-columns: minmax(0, 1fr);
+}
+
 .table-card {
     padding-bottom: 0;
     overflow: hidden;

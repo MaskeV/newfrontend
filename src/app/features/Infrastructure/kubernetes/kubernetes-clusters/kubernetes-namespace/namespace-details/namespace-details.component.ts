@@ -272,7 +272,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
   }
 
   pvcs: { name: string; status: string; capacity: string; used: string; storageClass: string; age: string }[] = [];
-  logs: { time: string; msg: string; open?: boolean; pod: string; container: string; service: string; ns: string }[] = [];
+  logs: { time: string; msg: string; open?: boolean; pod: string; container: string; ns: string }[] = [];
 
   // PVCs pagination
   pvcSearch = '';
@@ -354,14 +354,14 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       (this.logPodFilter === 'All' || l.pod === this.logPodFilter) &&
       (this.logContainerFilter === 'All' || l.container === this.logContainerFilter));
     if (!q) return rows;
-    return rows.filter(l => l.time.toLowerCase().includes(q) || l.msg.toLowerCase().includes(q));
+    return rows.filter(l => [l.time, l.msg, l.pod, l.container].some(v => v.toLowerCase().includes(q)));
   }
   logItemsPerPage = 10;
   logPage = 1;
   logPodFilter = 'All';
   logContainerFilter = 'All';
-  get logPodOptions(): string[] { return ['All', ...new Set(this.logs.map(l => l.pod).filter(Boolean))]; }
-  get logContainerOptions(): string[] { return ['All', ...new Set(this.logs.map(l => l.container).filter(Boolean))]; }
+  get logPodOptions(): string[] { return [...new Set(['All', ...this.logs.map(l => l.pod).filter(Boolean), this.logPodFilter])]; }
+  get logContainerOptions(): string[] { return [...new Set(['All', ...this.logs.map(l => l.container).filter(Boolean), this.logContainerFilter])]; }
 
   private readonly statTips: Record<string, string> = {
     'Total Pods': 'Running pods out of all pods in this namespace, with a breakdown by phase.',
@@ -564,7 +564,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       { header: 'Timestamp', field: 'time' },
       { header: 'Pod', field: 'pod' },
       { header: 'Container', field: 'container' },
-      { header: 'Service', field: 'service' },
       { header: 'Log Message', field: 'msg' }
     ];
     const filename = `Logs_${this.ns.name || 'namespace'}`;
@@ -584,6 +583,9 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       if (this.ns.cluster && this.ns.name) this.load();
     });
     this.route.queryParamMap.subscribe(params => {
+      this.logPodFilter = this.logContainerFilter = 'All';
+      this.logSearch = '';
+      this.logPage = 1;
       const status = params.get('status');
       this.ns = {
         name: params.get('namespace') || params.get('name') || '',
@@ -616,7 +618,7 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       workloads: this.api.tableWorkloads(cluster, range, name),
       services: this.api.tableServices(cluster, name, range),
       pvcs: this.api.tablePvcs(cluster, name, range),
-      logs: this.api.tableLogs(cluster, name, undefined, range),
+      logs: this.api.tableLogs(cluster, name, undefined, range, 1000),
     }).subscribe(data => {
       if (id !== this.loadId) return;
       this.loading = false;
@@ -661,7 +663,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
       return {
         time: formatDateTime(r['timestamp']), msg: textOf(r['message']), open: false, pod,
         container: String(r['container'] || ''),
-        service: String(pick(r, 'service', 'serviceName') || this.serviceOfPod(pod)),
         ns: String(r['namespace'] || this.ns.name),
       };
     });
@@ -670,18 +671,6 @@ export class NamespaceDetailsComponent implements OnInit, OnDestroy {
     this.buildStats(workloadRows, data);
     this.buildCharts(asRecord(data.chart), range);
     this.buildDonuts(workloadRows, pvcRows);
-  }
-
-  /**
-   * Fallback for log rows without a service name: the service whose name is the pod's base name
-   * (Deployment "svc-hash-id", DaemonSet or Job "svc-id", StatefulSet "svc-0").
-   */
-  private serviceOfPod(pod: string): string {
-    const match = this.services.find(({ name }) => {
-      if (!pod.startsWith(`${name}-`)) return pod === name;
-      return /^([a-z0-9]{6,10}-[a-z0-9]{5}|[a-z0-9]{5}|\d+)$/.test(pod.slice(name.length + 1));
-    });
-    return match?.name ?? '';
   }
 
   private buildStats(workloadRows: Rec[], data: {details?: unknown, workloads?: unknown; services?: unknown; pvcs?: unknown }): void {

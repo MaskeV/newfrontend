@@ -525,7 +525,7 @@
                 <table class="tbl xs logs">
                     <thead>
                         <tr>
-                            <th>Timestamp</th><th>Pod</th><th>Container</th><th>Service</th>
+                            <th>Timestamp</th><th>Pod</th><th>Container</th>
                             <th>Log message</th>
                         </tr>
                     </thead>
@@ -534,10 +534,9 @@
                             <td class="nowrap">{{ l.time }}</td>
                             <td><a *ngIf="l.pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">{{ l.pod }}</a><span *ngIf="!l.pod">-</span></td>
                             <td><a *ngIf="l.container && l.pod" title="Open this container's pod" [routerLink]="['/pod-details']" [queryParams]="{ pod: l.pod, name: l.pod, namespace: l.ns, cluster: ns.cluster }">{{ l.container }}</a><span *ngIf="!l.container || !l.pod">{{ l.container || '-' }}</span></td>
-                            <td><a *ngIf="l.service" [routerLink]="['/service-details']" [queryParams]="{ service: l.service, name: l.service, namespace: l.ns, cluster: ns.cluster }">{{ l.service }}</a><span *ngIf="!l.service">-</span></td>
                             <td><div class="log-msg" [class.open]="l.open" (click)="l.open = !l.open" title="Click to expand">{{ l.msg }}</div></td>
                         </tr>
-                        <tr *ngIf="!pagedLogs.length"><td colspan="5" class="k8s-empty">No logs found.</td></tr>
+                        <tr *ngIf="!pagedLogs.length"><td colspan="4" class="k8s-empty">No logs found.</td></tr>
                     </tbody>
                 </table>
             </div>
